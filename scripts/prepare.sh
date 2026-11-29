@@ -700,6 +700,20 @@ vm.dirty_writeback_centisecs = 500
 vm.dirty_expire_centisecs = 3000
 PKTTUNE
 
+# 3.6c 覆盖上游 11-nf-conntrack.conf：ponwrt 自带文件写死 established=7440/
+#     udp=60/stream=180，加载顺序在 92 号之后（实机验证），会把 92 的
+#     PCDN 压缩值盖回去。用 files/ 覆盖同路径（files/ 晚于包文件落盘），
+#     保留上游 acct/checksum/helper 行为，仅改超时口径与 92 一致。
+cat > "$OVL/etc/sysctl.d/11-nf-conntrack.conf" <<'CT11'
+# 覆盖上游默认（PBS05 ponwrt）：超时口径对齐 92-packet-tuning（PCDN 模板）
+net.netfilter.nf_conntrack_acct=1
+net.netfilter.nf_conntrack_checksum=0
+net.netfilter.nf_conntrack_tcp_timeout_established=1800
+net.netfilter.nf_conntrack_udp_timeout=10
+net.netfilter.nf_conntrack_udp_timeout_stream=60
+net.netfilter.nf_conntrack_helper=1
+CT11
+
 # 3.6c CPU governor 默认 performance：A53 常开转发场景免空闲降频抖动
 #     （LuCI cpufreq 页可改回；与 NPU 卸载不冲突——卸载流量不进 CPU）
 cat > "$OVL/etc/uci-defaults/91-cpu-governor" <<'CPUGOV'
