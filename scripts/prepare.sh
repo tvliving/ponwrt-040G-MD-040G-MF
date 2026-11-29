@@ -181,7 +181,6 @@ endg
 #       单包仓库且 immortalwrt/luci 未收录，clone 拷入 package/（与 NPU 包同模式）。
 #       原版 Makefile 用相对路径 include ../../luci.mk（仅 feed 子目录层级有效），
 #       拷入 package/ 顶层后解析失败导致包被构建系统静默跳过，须改为 $(TOPDIR) 绝对路径。
-#       wechatpush（微信推送）已由 immortalwrt/luci feed 直接收录，无需拷入。
 # ---------------------------------------------------------------
 group "引入 luci-app-accesscontrol (afala2020)"
 AC_DIR="$SRC/package/luci-app-accesscontrol"
@@ -985,7 +984,6 @@ for p in luci-app-onu luci-app-pon-status airoha-ponctl airoha-pond airoha-pon-d
          luci-app-nlbwmon luci-i18n-nlbwmon-zh-cn \
          sqm-scripts luci-app-sqm luci-i18n-sqm-zh-cn \
          luci-compat luci-app-accesscontrol luci-i18n-accesscontrol-zh-cn \
-         luci-app-wechatpush luci-i18n-wechatpush-zh-cn \
          udpxy luci-app-udpxy luci-i18n-udpxy-zh-cn \
          adguardhome luci-app-adguardhome luci-i18n-adguardhome-zh-cn \
          jq bash iputils-arping ${EXTRA_REQUIRED_PKGS:-}; do
