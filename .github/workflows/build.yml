@@ -1,4 +1,4 @@
-name: 构建 an7581 五机型固件
+name: 构建 XG-040G-MD / MF 双机型固件
 
 # 推送到 main 自动开始构建；也可在 Actions 页面手动触发
 on:
@@ -28,21 +28,12 @@ jobs:
       fail-fast: false          # 一个机型失败不影响其他继续产出
       matrix:
         include:
-          - model: hg5585f-ct
-            profile: fiberhome_hg5585f-ct
-            subtarget: an7581
           - model: xg-040g-md
             profile: nokia_xg-040g-md-ubi
-            subtarget: an7581
-          - model: hg5585f-cu
-            profile: fiberhome_hg5585f-cu
             subtarget: an7581
           - model: xg-040g-mf
             profile: nokia_xg-040g-mf-ubi
             subtarget: an7583
-          - model: h3c_hm2004-du
-            profile: h3c_hm2004-du
-            subtarget: an7581
     env:
       FORCE_UNSAFE_CONFIGURE: "1"
     steps:
@@ -127,7 +118,7 @@ jobs:
   publish:
     name: 汇总发布到 Release
     needs: build
-    # 只有两个机型都编译成功才发布，避免失败时生成空 Release
+    # 两个机型都编译成功才发布，避免失败时生成空 Release
     if: ${{ needs.build.result == 'success' }}
     runs-on: ubuntu-24.04
     steps:

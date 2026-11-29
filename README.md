@@ -19,19 +19,32 @@ Nokia XG-040G-MD（AN7581 四核）/ XG-040G-MF（AN7583 双核）固件构建�
 |---|---|---|---|
 | mihomo 内核 | https://github.com/MetaCubeX/mihomo/releases（v1.19.33 amd64） | 固定版本 | SHA256 校验：`ba408b317080ee265c46cb923a50018c1b82cbd708551cdd46a1e3e307396187` |
 | ddnsto | https://fw.koolcenter.com/binary/ddnsto/openwrt/（3 个 ipk） | 跟上游最新 | 下载后 SHA256 校验再解包 |
+| luci-app-accesscontrol | https://github.com/afala2020/luci-app-accesscontrol | 跟最新 | — |
+| luci-app-ontoneshot | https://github.com/Wenjw28/luci-app-ontoneshot | 跟最新 | — |
+| luci-app-airoha-npu | https://github.com/rchen14b/luci-app-airoha-npu | 跟最新 | — |
 | 其余 luci-app 插件 | OpenWrt/ponwrt 官方 feeds | 跟上游最新 | — |
 
-### 内核补丁（来自上游，非本仓库私有）
+### 编译期 bug 修复（对 feeds 源码行级替换）
 
-- `ppe_bind_rate` debugfs 接口（上游 928 号补丁）：默认 l2b/l3=30，固件开机 uci-defaults 写为 4
-- NPU 硬件加速（`airoha,an7583-npu` + 10MB 固件）：上游设备树自带
+- luci.upnp counter 正则兼容 miniupnpd 2.3.11+（修复 LuCI 活动端口映射恒空白，openwrt/luci#9214）
+- upnp.js description XSS 转义（CVE-2026-61875 首次渲染路径补漏）
+
+### 内核补丁
+
+| 补丁 | 来源 | 作用 |
+|---|---|---|
+| `patches/airoha-6.18/931-net-airoha-fix-wan-ipv6-pppoe-flow-offload.patch` | anjinghk/ponwrt-040g-md-build（作者 wuziwei/Ziwei Wu，MD 实测） | **修 AN7581/AN7583 WAN IPv6 PPPoE 卸载 4 个上游 bug**：路由 IPv6 误落 L2 子流→PPPoE ID 写坏→黑洞、NPU 计数器卡死、WAN MTU 少 16B 静默丢包 |
+| `patches/generic/971-mtd-spinand-skyhigh-premature-ready.patch` | 同上 | SkyHigh SPI NAND 读页 premature-ready 二次确认，防伪位翻转（MD/MF 闪存正是 SkyHigh） |
+| `ppe_bind_rate` debugfs 接口（上游 928 号补丁） | pbs05/ponwrt 自带 | 默认 l2b/l3=30，固件开机写为 4 |
+| NPU 硬件加速（`airoha,an7583-npu` + 10MB 固件） | 上游设备树自带 | — |
 
 ### 本仓库定制清单
 
 | 文件/段 | 作用 |
 |---|---|
-| `scripts/prepare.sh` | 唯一定制入口：删多余机型、插件选配、网络调优、SHA256 校验、机型配置 |
-| `config/seed.config` | 五机型基础 .config 种子 |
+| `scripts/prepare.sh` | 唯一定制入口：机型（仅 MD/MF）、内核补丁挂载、UPnP 修复、插件选配、网络调优、SHA256 校验 |
+| `patches/` | 内核补丁 931 / 971（见上表） |
+| `config/seed.config` | 基础 .config 种子 |
 | `config/REVISION` | 发版批次号（R 号，每次发版 +1） |
 | `config/overlay/sbin/*` | cpufreq_real / cpuinfo / ppeinfo / tempinfo 状态查询工具 |
 | `extra/files/npu-zh.po` | NPU 页面中文翻译 |

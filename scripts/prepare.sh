@@ -93,6 +93,73 @@ cat feeds.conf
 endg
 
 # ---------------------------------------------------------------
+# 2.4a) 内核补丁：来自 anjinghk/ponwrt-040g-md-build（作者 wuziwei/Ziwei Wu，
+#       已在其 MD 固件实测）。只修上游 bug，不改 NAT 行为：
+#   931 AN7581/AN7583 WAN IPv6 PPPoE 硬件卸载修复——
+#       ①路由 IPv6 误落 L2 子流 → PPPoE Session ID 写坏 + PSE_PORT 指向 NPU
+#         →管线死锁/黑洞（掉到几十 KB/s）②提交 IPv6 子流未保留 PPPOE_ID
+#       ③IPv6 条目读未验证 NPU 计数器卡死 NPU ④WAN MTU 未计 PPPoE+双 VLAN
+#         开销 → 1500B 包 PPE 出口静默丢
+#   971 SkyHigh SPI NAND premature-ready 修复——读页/连续读就绪后二次确认
+#       状态寄存器，避免 MD/MF SkyHigh 闪存读到未就绪脏数据（伪位翻转）
+# ---------------------------------------------------------------
+group "内核补丁：931 WAN IPv6/PPPoE 卸载修复 + 971 SkyHigh 闪存修复"
+PATCH_DIR="$REPO/patches"
+AIROHA_PD="$SRC/target/linux/airoha/patches-6.18"
+GENERIC_PD="$SRC/target/linux/generic/hack-6.18"
+mkdir -p "$AIROHA_PD" "$GENERIC_PD"
+cp -f "$PATCH_DIR/airoha-6.18/931-net-airoha-fix-wan-ipv6-pppoe-flow-offload.patch" \
+      "$AIROHA_PD/" || { echo "::error::931 补丁拷贝失败"; exit 1; }
+cp -f "$PATCH_DIR/generic/971-mtd-spinand-skyhigh-premature-ready.patch" \
+      "$GENERIC_PD/" || { echo "::error::971 补丁拷贝失败"; exit 1; }
+echo "已就位：$(basename "$AIROHA_PD"/931-*) / $(basename "$GENERIC_PD"/971-*)"
+endg
+
+# ---------------------------------------------------------------
+# 2.4b) luci-app-upnp 两处上游 bug 修复（编译期对 feeds 源码行级替换，
+#       匹配不到仅告警，便于发现版本差异）：
+#   ①miniupnpd 2.3.11 起 DNAT 规则带 "counter packets N bytes N"，
+#     2022 年写死的 luci.upnp 正则不兼容 → LuCI 活动端口映射列表恒空白
+#     （openwrt/luci#9214）
+#   ②upnp.js 首次渲染把 rule.descr 裸插 innerHTML（CVE-2026-61875 漏补
+#     路径）→ XSS；改 '%h'.format 转义
+# ---------------------------------------------------------------
+group "UPnP 修复：counter 正则 + description XSS 转义"
+python3 - "$SRC" <<'PY'
+import sys, os, glob, re
+src = sys.argv[1]
+old_re = ' th dport ([0-9]+) dnat ip to '
+new_re = ' th dport ([0-9]+) .* dnat ip to '
+nft_files = [p for p in glob.glob(os.path.join(src, 'feeds', '**', 'luci.upnp'), recursive=True)
+             if os.path.isfile(p)]
+for p in nft_files:
+    s = open(p, encoding='utf-8').read()
+    if old_re in s:
+        open(p, 'w', encoding='utf-8').write(s.replace(old_re, new_re))
+        print("  [counter 正则] 已修复：%s" % p)
+    elif new_re in s:
+        print("  [counter 正则] 已是修复版：%s" % p)
+    else:
+        print("  警告：[counter 正则] 未匹配，请人工核对 luci 版本：%s" % p)
+if not nft_files:
+    print("  警告：未找到 luci.upnp，counter 正则修复未生效")
+js_files = [p for p in glob.glob(os.path.join(src, 'feeds', '**', 'upnp.js'), recursive=True)
+            if os.path.isfile(p) and 'luci-app-upnp' in p]
+pat = re.compile(r'([,{}]\s*)rule\.descr(\s*,\s*E\()')
+for p in js_files:
+    s = open(p, encoding='utf-8').read()
+    s2, n = pat.subn(lambda m: m.group(1) + "'%h'.format(rule.descr)" + m.group(2), s)
+    if n:
+        open(p, 'w', encoding='utf-8').write(s2)
+        print("  [XSS 转义] 已修复 %d 处：%s" % (n, p))
+    else:
+        print("  [XSS 转义] 无需修改或已修复：%s" % p)
+if not js_files:
+    print("  警告：未找到 luci-app-upnp 的 upnp.js，XSS 转义未生效")
+PY
+endg
+
+# ---------------------------------------------------------------
 # 2.5a) 主题策略（2026-11-28 调整）：mac / Aurora 主题整体移除，
 #       默认主题 Argon（jerrykuku 官方 v3.1.4，immortalwrt/luci feed
 #       同步维护，OP 最火主题），唯一主题。
@@ -154,6 +221,25 @@ test -d "$AC_DIR/po/zh_Hans" || { echo "::error::accesscontrol po 目录改名�
 grep -q 'feeds/luci/luci.mk' "$AC_DIR/Makefile" || { echo "::error::accesscontrol Makefile include 修复失败"; exit 1; }
 grep -q 'LUCI_TITLE' "$AC_DIR/Makefile" || { echo "::error::luci-app-accesscontrol 源码不完整"; exit 1; }
 echo "luci-app-accesscontrol 就绪"
+endg
+
+# ---------------------------------------------------------------
+# 2.5c-2) luci-app-ontoneshot（Wenjw28，光猫一键配置：上网/IPTV/IPv6，
+#         总开关关闭即还原到安装前基线快照 /root/ontoneshot/baseline/）。
+#         标准独立包 Makefile（rules.mk 非 luci.mk），直接拷入 package/。
+#         无 po 目录，界面英文；上游持续维护（2026-11 活跃）。
+# ---------------------------------------------------------------
+group "引入 luci-app-ontoneshot (Wenjw28)"
+OT_DIR="$SRC/package/luci-app-ontoneshot"
+if [ ! -f "$OT_DIR/Makefile" ]; then
+  rm -rf /tmp/ontoneshot-src
+  git clone --depth 1 https://github.com/Wenjw28/luci-app-ontoneshot.git /tmp/ontoneshot-src
+  mkdir -p "$OT_DIR"
+  cp -a /tmp/ontoneshot-src/. "$OT_DIR/"
+  rm -rf /tmp/ontoneshot-src
+fi
+grep -q 'luci-app-ontoneshot' "$OT_DIR/Makefile" || { echo "::error::ontoneshot 源码不完整"; exit 1; }
+echo "luci-app-ontoneshot 就绪"
 endg
 
 # ---------------------------------------------------------------
@@ -915,7 +1001,7 @@ for p in luci-app-onu luci-app-pon-status airoha-ponctl airoha-pond airoha-pon-d
          kmod-usb-serial-sierrawireless kmod-mtk-t7xx \
          autocore kmod-crypto-hw-eip93 kmod-cryptodev openssl-util \
          libopenssl-devcrypto kmod-tcp-bbr \
-         luci-app-wol luci-i18n-wol-zh-cn \
+         luci-app-ontoneshot luci-app-wol luci-i18n-wol-zh-cn \
          smartdns luci-app-smartdns luci-i18n-smartdns-zh-cn \
          luci-app-hd-idle luci-i18n-hd-idle-zh-cn \
          luci-app-upnp luci-i18n-upnp-zh-cn \
