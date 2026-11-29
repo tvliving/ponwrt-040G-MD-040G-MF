@@ -90,19 +90,9 @@ FEEDS
 cat feeds.conf
 ./scripts/feeds update -a
 
-# 拆除 kconfig 地雷：video feed 的 qt5/qt6 与 packages 的 fwknop 存在
-# 递归依赖（实机验证会让 defconfig 丢包，导致 minidlna 等符号缺失）。
-# 本固件不使用 Qt 应用与 fwknop，直接从索引中移除。
-rm -rf feeds/video/frameworks/qt5 feeds/video/frameworks/qt6 feeds/packages/net/fwknop
-
-# ffmpeg 编译修复：ponwrt 无 video-support 虚拟包（ImmortalWrt 才有）→
-# libdrm 在本树永远不可满足，FFMPEG_LIBDRM/请求 API 必须关。但 feeds 的
-# 140-vf-deinterlace-v4l2m2m.patch 会给 ffmpeg 加一个无条件 include
-# <drm_fourcc.h> 的去隔行滤波器（V4L2 m2m，光猫无视频硬件毫无用处），
-# 编译必炸（R06-MF 实机验证）。整补丁三件套（Makefile+注册+源文件）
-# 自洽，删除后无残留引用。若上游日后修复可移除此行。
-rm -f feeds/packages/multimedia/ffmpeg/patches/140-vf-deinterlace-v4l2m2m.patch
-
+# 说明：NAS 三件套（Samba4/minidlna/挂盘驱动）已全砍（2026-11-30）。
+# 原先为 minidlna 拆 qt5/qt6/fwknop 与删 ffmpeg 140 补丁的 workaround 已移除：
+# 不编译 ffmpeg/minidlna 后这些地雷不再触发，保持 feeds 原状。
 ./scripts/feeds install -a
 endg
 
@@ -1029,9 +1019,8 @@ for p in luci-app-onu luci-app-pon-status airoha-ponctl airoha-pond airoha-pon-d
          kmod-usb-serial-sierrawireless kmod-mtk-t7xx \
          autocore kmod-crypto-hw-eip93 kmod-cryptodev openssl-util \
          libopenssl-devcrypto kmod-tcp-bbr \
-         luci-app-ontoneshot luci-app-samba4 minidlna luci-app-wol luci-i18n-wol-zh-cn \
+         luci-app-ontoneshot luci-app-wol luci-i18n-wol-zh-cn \
          smartdns luci-app-smartdns luci-i18n-smartdns-zh-cn \
-         luci-app-hd-idle luci-i18n-hd-idle-zh-cn \
          luci-app-upnp luci-i18n-upnp-zh-cn \
          luci-app-nlbwmon luci-i18n-nlbwmon-zh-cn \
          sqm-scripts luci-app-sqm luci-i18n-sqm-zh-cn \
@@ -1055,6 +1044,13 @@ if [[ "$MODEL" == "hg5585f-ct" ]]; then
     echo "::error::HG5585F CT 缺少 qfirehose 包"
     exit 1
   }
+fi
+# 反向校验：NAS 三件套已全砍（2026-11-30），上游 defconfig 默认选中的
+# block-mount/samba4 若被带回会导致 4 小时编译且固件塞满用不到的 SMB 服务。
+if grep -Eq '^CONFIG_PACKAGE_(block-mount|luci-app-samba4|samba4-libs|samba4-server|autosamba|minidlna|luci-app-minidlna|luci-app-hd-idle)=y$' .config; then
+  echo "::error::NAS 包不应被选中（已全砍），实际选中："
+  grep -E '^CONFIG_PACKAGE_.*(samba|minidlna|autosamba|block-mount|hd-idle)=y$' .config || true
+  exit 1
 fi
 # 反向校验：PassWall2/sing-box 已由 PassWall+Xray 取代，若 feeds 解析后被
 # 连带选中（依赖残留）则立即失败，避免 opkg 安装阶段才暴露文件冲突
