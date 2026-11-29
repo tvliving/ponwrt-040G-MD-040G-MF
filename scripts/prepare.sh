@@ -1015,7 +1015,7 @@ for p in luci-app-onu luci-app-pon-status airoha-ponctl airoha-pond airoha-pon-d
          kmod-usb-serial-sierrawireless kmod-mtk-t7xx \
          autocore kmod-crypto-hw-eip93 kmod-cryptodev openssl-util \
          libopenssl-devcrypto kmod-tcp-bbr \
-         luci-app-ontoneshot luci-app-wol luci-i18n-wol-zh-cn \
+         luci-app-ontoneshot luci-app-samba4 minidlna luci-app-wol luci-i18n-wol-zh-cn \
          smartdns luci-app-smartdns luci-i18n-smartdns-zh-cn \
          luci-app-hd-idle luci-i18n-hd-idle-zh-cn \
          luci-app-upnp luci-i18n-upnp-zh-cn \
