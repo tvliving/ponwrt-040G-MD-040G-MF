@@ -122,8 +122,10 @@ jobs:
     if: ${{ needs.build.result == 'success' }}
     runs-on: ubuntu-24.04
     steps:
-      - name: 检出仓库（用于回写构建台账）
+      - name: 检出仓库（完整历史，用于计算更新内容与回写台账）
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: 下载各机型固件与清单
         uses: actions/download-artifact@v4
@@ -135,7 +137,7 @@ jobs:
       - name: 列出待发布文件
         run: find dist -type f -printf '%s  %p\n' | sort -k2
 
-      - name: 汇总构建台账 MANIFEST.md 并回写仓库
+      - name: 汇总 Release 说明（更新内容 + 构建台账）
         run: |
           {
             echo "# 构建台账 fw-$(date +%Y%m%d-%H%M%S)-${GITHUB_RUN_NUMBER}"
@@ -146,6 +148,28 @@ jobs:
             for f in dist/MANIFEST-*.md; do cat "$f"; echo; done
           } > MANIFEST.md
           cat MANIFEST.md
+          # 本次更新内容 = 上一个 Release tag 之后的 config/scripts 提交
+          PREV=$(git tag -l 'fw-*' | sort -V | tail -n 1 || true)
+          {
+            echo "## 本次更新内容"
+            echo ""
+            if [ -n "$PREV" ]; then
+              git log --format='- %s' "$PREV..HEAD" -- config scripts patches .github                 | grep -viE '触发|台账|rebuild' || echo "- 无配方变更（重编译）"
+            else
+              echo "- 首个 Release（完整特性清单见仓库 README）"
+            fi
+            echo ""
+            echo "## 固件特性（当前全量）"
+            echo "- 内核补丁：931 WAN IPv6/PPPoE 硬件卸载修复、971 SkyHigh NAND premature-ready 修复"
+            echo "- 网络调优：fq qdisc / BBR / RPS 自适应 / performance 定频 / PPE bind_rate=4 / conntrack 压缩 65536"
+            echo "- 光猫功能：PON 管理（naoki66 ONU 栈）、QModem、光猫一键配置（ontoneshot）、短信转发"
+            echo "- 代理：OpenClash + PassWall2（mihomo v1.19.33，SHA256 校验）+ ddnsto"
+            echo "- 其他：UPnP 修复版、AdGuardHome、udpxy、SmartDNS、WOL、SQM、访问控制、微信推送"
+            echo ""
+            echo "## 构建明细"
+            echo ""
+            cat MANIFEST.md
+          } > RELEASE_NOTES.md
           git config user.name "build-bot"
           git config user.email "actions@users.noreply.github.com"
           git add MANIFEST.md
@@ -160,4 +184,4 @@ jobs:
           gh release create "$TAG" dist/* \
             --repo "$GITHUB_REPOSITORY" \
             --title "正式版四机型 $(date +%Y%m%d-%H%M)" \
-            --notes-file MANIFEST.md || true
+            --notes-file RELEASE_NOTES.md || true
