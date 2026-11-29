@@ -979,6 +979,9 @@ for p in luci-app-onu luci-app-pon-status airoha-ponctl airoha-pond airoha-pon-d
          autocore kmod-crypto-hw-eip93 kmod-cryptodev openssl-util \
          libopenssl-devcrypto kmod-tcp-bbr \
          luci-app-ontoneshot luci-app-wol luci-i18n-wol-zh-cn \
+         ksmbd-server luci-app-ksmbd ksmbd-hotplug block-mount blockd \
+         kmod-usb-storage kmod-usb-storage-uas kmod-scsi-core \
+         kmod-fs-exfat kmod-fs-ext4 ntfs3-mount \
          smartdns luci-app-smartdns luci-i18n-smartdns-zh-cn \
          luci-app-upnp luci-i18n-upnp-zh-cn \
          luci-app-nlbwmon luci-i18n-nlbwmon-zh-cn \
@@ -1003,11 +1006,12 @@ if [[ "$MODEL" == "hg5585f-ct" ]]; then
     exit 1
   }
 fi
-# 反向校验：NAS 三件套已全砍（2026-11-30），上游 defconfig 默认选中的
-# block-mount/samba4 若被带回会导致 4 小时编译且固件塞满用不到的 SMB 服务。
-if grep -Eq '^CONFIG_PACKAGE_(block-mount|luci-app-samba4|samba4-libs|samba4-server|autosamba|minidlna|luci-app-minidlna|luci-app-hd-idle)=y$' .config; then
-  echo "::error::NAS 包不应被选中（已全砍），实际选中："
-  grep -E '^CONFIG_PACKAGE_.*(samba|minidlna|autosamba|block-mount|hd-idle)=y$' .config || true
+# 反向校验：Samba4 / DLNA 已砍（2026-11-30），SMB 方案统一为 ksmbd。
+# 上游 defconfig 默认选中的 Samba4 若被带回，会与 ksmbd 抢 445 端口且编译多耗 4 小时。
+# block-mount / USB 存储驱动现已恢复（ksmbd 共享 U 盘的载体），不在禁令内。
+if grep -Eq '^CONFIG_PACKAGE_(luci-app-samba4|samba4-libs|samba4-server|autosamba|minidlna|luci-app-minidlna|luci-app-hd-idle)=y$' .config; then
+  echo "::error::Samba4/DLNA 包不应被选中（已由 ksmbd 取代），实际选中："
+  grep -E '^CONFIG_PACKAGE_.*(samba|minidlna|autosamba|hd-idle)=y$' .config || true
   exit 1
 fi
 # 反向校验：PassWall2/sing-box 已由 PassWall+Xray 取代，若 feeds 解析后被
