@@ -95,6 +95,14 @@ cat feeds.conf
 # 本固件不使用 Qt 应用与 fwknop，直接从索引中移除。
 rm -rf feeds/video/frameworks/qt5 feeds/video/frameworks/qt6 feeds/packages/net/fwknop
 
+# ffmpeg 编译修复：ponwrt 无 video-support 虚拟包（ImmortalWrt 才有）→
+# libdrm 在本树永远不可满足，FFMPEG_LIBDRM/请求 API 必须关。但 feeds 的
+# 140-vf-deinterlace-v4l2m2m.patch 会给 ffmpeg 加一个无条件 include
+# <drm_fourcc.h> 的去隔行滤波器（V4L2 m2m，光猫无视频硬件毫无用处），
+# 编译必炸（R06-MF 实机验证）。整补丁三件套（Makefile+注册+源文件）
+# 自洽，删除后无残留引用。若上游日后修复可移除此行。
+rm -f feeds/packages/multimedia/ffmpeg/patches/140-vf-deinterlace-v4l2m2m.patch
+
 ./scripts/feeds install -a
 endg
 
