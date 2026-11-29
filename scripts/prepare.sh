@@ -89,6 +89,12 @@ src-git passwall https://github.com/Openwrt-Passwall/openwrt-passwall.git
 FEEDS
 cat feeds.conf
 ./scripts/feeds update -a
+
+# 拆除 kconfig 地雷：video feed 的 qt5/qt6 与 packages 的 fwknop 存在
+# 递归依赖（实机验证会让 defconfig 丢包，导致 minidlna 等符号缺失）。
+# 本固件不使用 Qt 应用与 fwknop，直接从索引中移除。
+rm -rf feeds/video/frameworks/qt5 feeds/video/frameworks/qt6 feeds/packages/net/fwknop
+
 ./scripts/feeds install -a
 endg
 
