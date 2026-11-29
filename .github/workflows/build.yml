@@ -4,7 +4,7 @@ name: 构建 XG-040G-MD / MF 双机型固件
 on:
   push:
     branches: [main]
-    # 只有配置/脚本变更才重跑四机型；新增独立工作流不会打断正在进行的构建
+    # 只有配置/脚本变更才重跑 MD/MF 双机型；新增独立工作流不会打断正在进行的构建
     paths:
       - 'config/**'
       - 'scripts/**'
@@ -183,5 +183,5 @@ jobs:
           TAG="fw-$(date +%Y%m%d-%H%M%S)-${GITHUB_RUN_NUMBER}"
           gh release create "$TAG" dist/* \
             --repo "$GITHUB_REPOSITORY" \
-            --title "正式版四机型 $(date +%Y%m%d-%H%M)" \
+            --title "MD/MF 双机型正式版 $(date +%Y%m%d-%H%M)" \
             --notes-file RELEASE_NOTES.md || true
