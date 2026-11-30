@@ -984,13 +984,32 @@ done
 # kmod-nf-conntrack-bridge 都打包了 nf_conntrack_bridge.ko。上游默认 APK 允许
 # 覆盖，opkg 的 check_data_file_clashes 会直接让两个包都安装失败
 # （kmod-nft-bridge + luci-app-onu 一起报 Cannot install）。
-# 两者提供的 .ko 是同一份，功能不丢：保留 kmod-nft-bridge（firewall4/nftables
-# 桥接与 iptables 硬依赖），关掉被 DEFAULT_PACKAGES 默认带进来的
-# kmod-nf-conntrack-bridge。
-if grep -q '^CONFIG_PACKAGE_kmod-nft-bridge=y$' .config \
-   && grep -q '^CONFIG_PACKAGE_kmod-nf-conntrack-bridge=y$' .config; then
-  echo ">>> IPK 冲突规避：关闭 kmod-nf-conntrack-bridge（与 kmod-nft-bridge 抢 nf_conntrack_bridge.ko）"
-  sed -i 's|^CONFIG_PACKAGE_kmod-nf-conntrack-bridge=y$|# CONFIG_PACKAGE_kmod-nf-conntrack-bridge is not set|' .config
+#
+# 旧做法（已废弃，2026-11-30）：直接关掉 kmod-nf-conntrack-bridge。
+# 但 naoki66/OpenWrt_ONU_CONFIG 的 luci-app-onu 的 LUCI_DEPENDS 明确含
+# +kmod-nf-conntrack-bridge（bridge flowtable 硬件卸载必需），关掉后
+# opkg 报 "cannot find dependency kmod-nf-conntrack-bridge for luci-app-onu"，
+# luci-app-onu / luci-i18n-onu-zh-cn 安装失败，package/install 阶段 make Error 255。
+#
+# 新做法：两个包都保留（满足 onu 依赖链），只从 kmod-nft-bridge 的模块列表
+# 里剔除重复的 nf_conntrack_bridge.ko —— 该 .ko 由 kmod-nf-conntrack-bridge
+# 提供，功能完全一致，不再发生 opkg 文件冲突。
+# include/netfilter.mk 中该模块通过 nf_add 挂到 NFT_BRIDGE；把这条 nf_add
+# 注释掉即可（保留 CONFIG_NF_CONNTRACK_BRIDGE 的 KCONFIG，不影响 nft-bridge 本体）。
+NFMK="$SRC/include/netfilter.mk"
+# luci-app-onu 的 LUCI_DEPENDS 含 +kmod-nf-conntrack-bridge，defconfig 一定会把它
+# 带成 =y（旧代码正是在这里把它关掉才导致依赖断裂）。这里必须保留它。
+grep -q '^CONFIG_PACKAGE_kmod-nf-conntrack-bridge=y$' .config || {
+  echo "::error::kmod-nf-conntrack-bridge 未被选中，luci-app-onu 依赖将断裂；请检查 seed.config/feeds"; exit 1; }
+if grep -q '^CONFIG_PACKAGE_kmod-nft-bridge=y$' .config; then
+  echo ">>> IPK 冲突规避：从 kmod-nft-bridge 模块列表剔除 nf_conntrack_bridge.ko（保留 kmod-nf-conntrack-bridge 满足 luci-app-onu）"
+  if grep -qE 'nf_add,NFT_BRIDGE,CONFIG_NF_CONNTRACK_BRIDGE,.*nf_conntrack_bridge' "$NFMK"; then
+    sed -i -E 's|^(\$\(eval \$\(if \$\(NF_KMOD\),\$\(call nf_add,NFT_BRIDGE,CONFIG_NF_CONNTRACK_BRIDGE,)|# \1|' "$NFMK"
+  fi
+  grep -qE '^[^#]*nf_add,NFT_BRIDGE,CONFIG_NF_CONNTRACK_BRIDGE,.*nf_conntrack_bridge' "$NFMK" && {
+    echo "::error::nf_conntrack_bridge 从 kmod-nft-bridge 剔除失败，opkg 仍会文件冲突"; exit 1; }
+else
+  echo ">>> kmod-nft-bridge 未选中，无需剔除 nf_conntrack_bridge"
 fi
 
 # AN7583 的 XG-040G-MF UBI 设备还声明了首次烧录用 BL31/U-Boot 独立产物。
