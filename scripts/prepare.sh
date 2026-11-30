@@ -738,7 +738,7 @@ net.netfilter.nf_conntrack_udp_timeout = 180
 net.netfilter.nf_conntrack_udp_timeout_stream = 180
 net.netfilter.nf_conntrack_tcp_timeout_established = 3600
 OFFSYS
-mkdir -p "$OVL/etc/modprobe.d"
+mkdir -p "$OVL/etc/modprobe.d" "$OVL/etc/init.d"
 echo 'options nf_conntrack hashsize=16384' > "$OVL/etc/modprobe.d/nf_conntrack.conf"
 cat > "$OVL/etc/init.d/offload-tune" <<'OFFLOAD'
 #!/bin/sh /etc/rc.common
