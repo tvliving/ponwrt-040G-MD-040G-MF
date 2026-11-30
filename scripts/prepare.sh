@@ -116,7 +116,16 @@ cp -f "$PATCH_DIR/airoha-6.18/931-net-airoha-fix-wan-ipv6-pppoe-flow-offload.pat
       "$AIROHA_PD/" || { echo "::error::931 补丁拷贝失败"; exit 1; }
 cp -f "$PATCH_DIR/generic/971-mtd-spinand-skyhigh-premature-ready.patch" \
       "$GENERIC_PD/" || { echo "::error::971 补丁拷贝失败"; exit 1; }
-echo "已就位：$(basename "$AIROHA_PD"/931-*) / $(basename "$GENERIC_PD"/971-*)"
+# 硬件卸载调优（移植自 lzuodongtimes/PonWrt-Offload-Tuned，基于 pbs05/ponwrt 6.18.60）：
+# 960 bind_rate 30→2 / 961 FOE DRAM 16K→32K / 962v2 桥出口 FDB 还原真实端口 /
+# 963 AN7583 DRAM→64K / 964 新增 br_fdb_find_port_rcu()（纯 RCU，数据面可用）。
+# 962v2 依赖 964 的桥层符号，五个必须同时在位，缺一即中断。
+for p in 960-ppe-bind-rate-2.patch 961-foe-dram-32k.patch \
+         962-bridge-egress-fdb-v2.patch 963-foe-dram-64k-7583.patch \
+         964-bridge-rcu-fdb.patch; do
+  cp -f "$PATCH_DIR/airoha-6.18/$p" "$AIROHA_PD/" || { echo "::error::$p 补丁拷贝失败"; exit 1; }
+done
+echo "已就位：$(basename "$AIROHA_PD"/931-*) / $(basename "$GENERIC_PD"/971-*) / 960-964 卸载调优五件套"
 endg
 
 # ---------------------------------------------------------------
@@ -702,19 +711,48 @@ done
 exit 0
 CPUGOV
 
-# 3.6d PPE bind rate 阈值调低：流速率达 4 pps 即进入硬件卸载表（内核默认 30
-#     pps 偏保守）。低速率流（网页/IM/视频）更快进 PPE，轻降 CPU 占用；
-#     读写接口来自上游 928 号补丁（ppe/bind_rate debugfs，格式 "l2b l3"）。
-#     PPE 节点由内建 airoha-eth 驱动开机创建，可能晚于本脚本执行，后台重试。
+# 3.6d PPE bind rate 阈值调低到 2 pps（960 号补丁同步改内核默认 30→2）：
+#     大量短连接/高并发下，30 pps 门槛还没绑定流就结束了；2 pps 配合 64K 大表
+#     能把软转发占比和 CPU 压到更低。读写接口来自上游 928 号补丁
+#     （ppe/bind_rate debugfs，格式 "l2b l3"）。PPE 节点由内建 airoha-eth
+#     驱动开机创建，可能晚于本脚本执行，后台重试 6 次。
 cat > "$OVL/etc/uci-defaults/96-ppe-bind-rate" <<'PPRATE'
 #!/bin/sh
 ( for i in 1 2 3 4 5 6; do
+    [ -d /sys/kernel/debug ] || mount -t debugfs debugfs /sys/kernel/debug 2>/dev/null
     f=/sys/kernel/debug/ppe/bind_rate
-    [ -w "$f" ] && { echo "4 4" > "$f"; exit 0; }
+    [ -w "$f" ] && { echo "2 2" > "$f"; exit 0; }
     sleep 5
   done ) &
 exit 0
 PPRATE
+
+# 3.6e 卸载调优 sysctl / conntrack hashsize / 开机兜底（移植自 Offload-Tuned）：
+#     99-offload.conf 用更高优先级覆盖前面的 UDP 超时（180s 让高并发流来得及
+#     绑定），hashsize 16384 与 buckets 16384 配套；offload-tune 开机再写一次
+#     bind_rate 并 reload sysctl，防止 PPE 节点晚起导致 uci-defaults 扑空。
+cat > "$OVL/etc/sysctl.d/99-offload.conf" <<'OFFSYS'
+net.core.netdev_max_backlog = 8192
+net.netfilter.nf_conntrack_max = 65536
+net.netfilter.nf_conntrack_udp_timeout = 180
+net.netfilter.nf_conntrack_udp_timeout_stream = 180
+net.netfilter.nf_conntrack_tcp_timeout_established = 3600
+OFFSYS
+mkdir -p "$OVL/etc/modprobe.d"
+echo 'options nf_conntrack hashsize=16384' > "$OVL/etc/modprobe.d/nf_conntrack.conf"
+cat > "$OVL/etc/init.d/offload-tune" <<'OFFLOAD'
+#!/bin/sh /etc/rc.common
+START=95
+start() {
+	[ -e /sys/kernel/debug ] || mount -t debugfs debugfs /sys/kernel/debug 2>/dev/null
+	if [ -e /sys/kernel/debug/ppe/bind_rate ]; then
+		echo "2 2" > /sys/kernel/debug/ppe/bind_rate
+	fi
+	sysctl -p /etc/sysctl.d/99-offload.conf >/dev/null 2>&1
+}
+OFFLOAD
+chmod +x "$OVL/etc/init.d/offload-tune"
+echo "卸载调优 overlay 已就位（99-offload / nf_conntrack.conf / offload-tune）"
 
 # 3.1 登录密码 root（MD5-crypt，失败时用等价的固定 hash 兜底）
 ROOT_HASH="$(openssl passwd -1 -salt airoha root 2>/dev/null || true)"
@@ -865,6 +903,43 @@ grep -q 'bool "Use ccache"$' config/Config-devel.in || {
   cat "$SEED"
   echo "CONFIG_TARGET_airoha_${SUBTARGET}_DEVICE_${PROFILE}=y"
 } > .config
+
+# ---------------------------------------------------------------
+# 6b) PPE FOE DRAM 大表依赖 CMA 16MB（移植自 Offload-Tuned）：
+#     7583 DRAM 表 64K + 7581 32K 需要连续 DMA 内存，CMA 是硬依赖。
+#     片段必须写全：只开 CONFIG_CMA=y 会让 CMA_DEBUGFS/CMA_SYSFS 变 NEW 符号，
+#     只写 CMA_SIZE_SEL_MBYTES 又会让 choice 其余分支变 NEW；非交互 syncconfig
+#     遇到 NEW 直接退出。964 桥层 RCU 查询需要 CONFIG_BRIDGE=y。
+# ---------------------------------------------------------------
+KCFG="$SRC/target/linux/airoha/$SUBTARGET/config-6.18"
+[ -f "$KCFG" ] || { echo "::error::找不到内核配置 $KCFG"; exit 1; }
+if ! grep -q '^CONFIG_CMA=y$' "$KCFG"; then
+  cat >> "$KCFG" <<'KCONF'
+
+CONFIG_CMA=y
+CONFIG_DMA_CMA=y
+CONFIG_CMA_SIZE_MBYTES=16
+CONFIG_CMA_SIZE_SEL_MBYTES=y
+# CONFIG_CMA_SIZE_SEL_PERCENTAGE is not set
+# CONFIG_CMA_SIZE_SEL_MIN is not set
+# CONFIG_CMA_SIZE_SEL_MAX is not set
+CONFIG_CMA_ALIGNMENT=8
+CONFIG_CMA_AREAS=7
+# CONFIG_CMA_DEBUGFS is not set
+# CONFIG_CMA_SYSFS is not set
+KCONF
+fi
+if ! grep -q '^CONFIG_BRIDGE=y$' "$KCFG"; then
+  echo 'CONFIG_BRIDGE=y' >> "$KCFG"
+fi
+for k in CONFIG_CMA=y CONFIG_DMA_CMA=y CONFIG_CMA_SIZE_MBYTES=16 \
+         CONFIG_CMA_SIZE_SEL_MBYTES=y CONFIG_CMA_ALIGNMENT=8 \
+         '# CONFIG_CMA_SIZE_SEL_PERCENTAGE is not set' \
+         '# CONFIG_CMA_DEBUGFS is not set' '# CONFIG_CMA_SYSFS is not set' \
+         CONFIG_BRIDGE=y; do
+  grep -Fq -- "$k" "$KCFG" || { echo "::error::内核配置缺少 $k"; exit 1; }
+done
+echo "内核配置 CMA 16MB + CONFIG_BRIDGE=y 已就位（$SUBTARGET）"
 
 
 # QFirehose was explicitly requested for HG5585F CT; keep it model-scoped

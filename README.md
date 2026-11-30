@@ -34,7 +34,12 @@ Nokia XG-040G-MD（AN7581 四核）/ XG-040G-MF（AN7583 双核）固件构建�
 |---|---|---|
 | `patches/airoha-6.18/931-net-airoha-fix-wan-ipv6-pppoe-flow-offload.patch` | anjinghk/ponwrt-040g-md-build（作者 wuziwei/Ziwei Wu，MD 实测） | **修 AN7581/AN7583 WAN IPv6 PPPoE 卸载 4 个上游 bug**：路由 IPv6 误落 L2 子流→PPPoE ID 写坏→黑洞、NPU 计数器卡死、WAN MTU 少 16B 静默丢包 |
 | `patches/generic/971-mtd-spinand-skyhigh-premature-ready.patch` | 同上 | SkyHigh SPI NAND 读页 premature-ready 二次确认，防伪位翻转（MD/MF 闪存正是 SkyHigh） |
-| `ppe_bind_rate` debugfs 接口（上游 928 号补丁） | pbs05/ponwrt 自带 | 默认 l2b/l3=30，固件开机写为 4 |
+| `ppe_bind_rate` debugfs 接口（上游 928 号补丁） | pbs05/ponwrt 自带 | 默认 l2b/l3=30，固件开机写为 2 |
+| `patches/airoha-6.18/960-ppe-bind-rate-2.patch` | lzuodongtimes/PonWrt-Offload-Tuned | PPE 绑定阈值 30→2（改内核默认值，配合开机 debugfs 写入） |
+| `patches/airoha-6.18/961-foe-dram-32k.patch` | 同上 | PPE FOE DRAM 表 16K→32K |
+| `patches/airoha-6.18/962-bridge-egress-fdb-v2.patch` | 同上 | 下行 WAN→LAN 桥接卸载：桥主设备按目的 MAC 查 FDB 还原真实 GDM 出端口（依赖 964） |
+| `patches/airoha-6.18/963-foe-dram-64k-7583.patch` | 同上 | AN7583 FOE DRAM 表拉到 64K（7583 合计 80K，7581 保持 40K） |
+| `patches/airoha-6.18/964-bridge-rcu-fdb.patch` | 同上 | 桥层新增 `br_fdb_find_port_rcu()`，纯 RCU 查询免 RTNL（962 依赖） |
 | NPU 硬件加速（`airoha,an7583-npu` + 10MB 固件） | 上游设备树自带 | — |
 
 ### 本仓库定制清单
@@ -42,7 +47,7 @@ Nokia XG-040G-MD（AN7581 四核）/ XG-040G-MF（AN7583 双核）固件构建�
 | 文件/段 | 作用 |
 |---|---|
 | `scripts/prepare.sh` | 唯一定制入口：机型（仅 MD/MF）、内核补丁挂载、UPnP 修复、插件选配、网络调优、SHA256 校验 |
-| `patches/` | 内核补丁 931 / 971（见上表） |
+| `patches/` | 内核补丁 931 / 971 + 卸载调优 960/961/962v2/963/964（见上表） |
 | `config/seed.config` | 基础 .config 种子 |
 | `config/REVISION` | 发版批次号（R 号，每次发版 +1） |
 | `config/overlay/sbin/*` | cpufreq_real / cpuinfo / ppeinfo / tempinfo 状态查询工具 |
@@ -53,7 +58,8 @@ Nokia XG-040G-MD（AN7581 四核）/ XG-040G-MF（AN7583 双核）固件构建�
 - sysctl（92 号）：fq qdisc、netdev_budget 1024 / backlog 8192、somaxconn 4096、TCP FastOpen、conntrack 全套压缩（max 65536 / buckets 16384 / established 1800 / UDP 10-60 / TIME_WAIT 等 10）、min_free_kbytes 32768、ECN、MTU 探测
 - CPU：performance 定频（91 号）
 - RPS：按核数自适应掩码 + airoha_eth 硬中断绑核（20 号热插拔）
-- PPE：开机写 bind_rate=4（96 号，后台重试 6 次）
+- PPE：开机写 bind_rate=2（96 号 + 开机 init.d `offload-tune` 双保险，后台重试 6 次）
+- 硬件卸载调优（2026-11-30 移植自 lzuodongtimes/PonWrt-Offload-Tuned）：CMA 16MB 连续 DMA（`CONFIG_DMA_CMA=y` / `CMA_SIZE_MBYTES=16`，960-964 五补丁硬依赖）、FOE DRAM 表 7583=64K / 7581=32K、下行桥接硬件卸载、UDP 老化 180s（99-offload.conf）、`nf_conntrack` hashsize=16384
 - NTP：阿里云 → 腾讯 → cn.pool → 中科大（出厂默认固化）
 
 ## 每次编译自动生成的内容（构建台账）
