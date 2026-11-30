@@ -1,12 +1,12 @@
-# 构建台账 fw-20261130-131026-6
+# 构建台账 fw-20261130-154821-7
 
-- 编译时间：2026-11-30 21:10（北京时间）
-- CI 链接：https://github.com/tvliving/ponwrt-040G-MD-040G-MF/actions/runs/46400743310
+- 编译时间：2026-11-30 23:48（北京时间）
+- CI 链接：https://github.com/tvliving/ponwrt-040G-MD-040G-MF/actions/runs/46427613836
 
 ### xg-040g-md
 
 - 固件: arioha-xg-040g-md-R03-B26-11-30.itb
-- SHA256: f9c772190fdb1b743b00bba65ac08535e3bc0a08a611e94e9b4b39146dff6d3d
+- SHA256: 37e6f610c9c497f51da8bdcdfdfc4ed02d852ee8287fd75503cc9f11f160acd8
 - 内核: Linux 6.1860
 - 上游: pbs05/ponwrt f6977f2947eb355b106470354feae3d14868fbdd（2026-11-16T20:20:54+08:00）
 - Profile: nokia_xg-040g-md-ubi（airoha/an7581）
@@ -14,7 +14,7 @@
 ### xg-040g-mf
 
 - 固件: arioha-xg-040g-mf-R03-B26-11-30.itb
-- SHA256: b18b307b702f13c7270a5e828f16106545d3c2337d214c18ac35ccfc23ca8c42
+- SHA256: 426ebaa671e1e5a9fddab8cdad397176523ca67f72c1e15cf7bcbf2d4c2a5984
 - 内核: Linux 6.1860
 - 上游: pbs05/ponwrt f6977f2947eb355b106470354feae3d14868fbdd（2026-11-16T20:20:54+08:00）
 - Profile: nokia_xg-040g-mf-ubi（airoha/an7583）
