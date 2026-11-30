@@ -980,6 +980,19 @@ for k in $KEYS; do
   sed -i "s|^${k}=y|# ${k} is not set|" .config
 done
 
+# IPK/opkg 与上游 APK 的文件覆盖差异：6.18 内核下 kmod-nft-bridge 与
+# kmod-nf-conntrack-bridge 都打包了 nf_conntrack_bridge.ko。上游默认 APK 允许
+# 覆盖，opkg 的 check_data_file_clashes 会直接让两个包都安装失败
+# （kmod-nft-bridge + luci-app-onu 一起报 Cannot install）。
+# 两者提供的 .ko 是同一份，功能不丢：保留 kmod-nft-bridge（firewall4/nftables
+# 桥接与 iptables 硬依赖），关掉被 DEFAULT_PACKAGES 默认带进来的
+# kmod-nf-conntrack-bridge。
+if grep -q '^CONFIG_PACKAGE_kmod-nft-bridge=y$' .config \
+   && grep -q '^CONFIG_PACKAGE_kmod-nf-conntrack-bridge=y$' .config; then
+  echo ">>> IPK 冲突规避：关闭 kmod-nf-conntrack-bridge（与 kmod-nft-bridge 抢 nf_conntrack_bridge.ko）"
+  sed -i 's|^CONFIG_PACKAGE_kmod-nf-conntrack-bridge=y$|# CONFIG_PACKAGE_kmod-nf-conntrack-bridge is not set|' .config
+fi
+
 # AN7583 的 XG-040G-MF UBI 设备还声明了首次烧录用 BL31/U-Boot 独立产物。
 # 本工作流只发布 sysupgrade.itb，且上面已关闭对应 bootloader/ATF 包；
 # 移除该临时源码树中的独立 ARTIFACT 规则，避免无关的 fiptool 产物步骤失败。
