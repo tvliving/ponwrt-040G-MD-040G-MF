@@ -1102,6 +1102,37 @@ if grep -Eq '^CONFIG_PACKAGE_(tailscale|luci-app-tailscale)=y$' .config; then
   grep -E '^CONFIG_PACKAGE_.*tailscale' .config || true
   exit 1
 fi
+# 包管理器必须是 IPK/opkg（上游默认 APK）：USE_APK 若仍为 y，
+# 输出会是 .apk 且没有 opkg，与本项目 IPK 体系不符。
+if grep -q "^CONFIG_USE_APK=y$" .config; then
+  echo "::error::USE_APK 仍为 y，未切到 IPK/opkg"
+  exit 1
+fi
+grep -q "^# CONFIG_USE_APK is not set$" .config || {
+  echo "::error::.config 缺少 '# CONFIG_USE_APK is not set'（IPK 开关）"
+  exit 1
+}
+grep -q "^CONFIG_PACKAGE_opkg=y$" .config || {
+  echo "::error::opkg 未被选中（USE_APK=n 时应自动 DEFAULT=y）"
+  exit 1
+}
+# LuCI 与唯一主题 Argon 必须在位；其他主题包若被 defconfig 连带选中即失败。
+for k in CONFIG_PACKAGE_luci=y CONFIG_PACKAGE_luci-theme-argon=y \
+         CONFIG_LUCI_LANG_zh_Hans=y; do
+  grep -q "^${k}$" .config || { echo "::error::缺少 $k"; exit 1; }
+done
+# 旧版 mac / Aurora 主题严禁回归（这两套是明确删掉的，不是隐式依赖）。
+if grep -Eq '^CONFIG_PACKAGE_luci-theme-(mac|aurora|aurora-mod|argon-mod|material|opentmw|design|neon)=y$' .config; then
+  echo "::error::检测到已删除的旧主题被选中："
+  grep -E '^CONFIG_PACKAGE_luci-theme-.*=y$' .config || true
+  exit 1
+fi
+# bootstrap 作为 luci-base 潜在依赖若被连带选中，仅告警（默认主题仍由
+# files/etc/config/luci 写死为 argon，不影响实际外观）。
+grep -q '^CONFIG_PACKAGE_luci-theme-bootstrap=y$' .config && \
+  echo "::warning::luci-theme-bootstrap 被隐式选中（默认主题已写死 Argon）"
+echo "包体系校验通过（IPK/opkg + LuCI + Argon 默认主题）"
+
 # 语言开关是 HIDDEN 中文包能否被选中的前提，必须存在
 if ! grep -q "^CONFIG_LUCI_LANG_zh_Hans=y$" .config; then
   echo "::error::缺少 CONFIG_LUCI_LANG_zh_Hans，中文翻译包不会生效"

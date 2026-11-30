@@ -2,7 +2,9 @@
 
 Nokia XG-040G-MD（AN7581 四核）/ XG-040G-MF（AN7583 双核）固件构建配方仓库。
 
-基于 [pbs05/ponwrt](https://github.com/pbs05/ponwrt)（OpenWrt + Airoha PON 主线驱动），本仓库只存"定制配方"，源码本体每次编译时从上游最新版现拉。
+基于 [pbs05/ponwrt](https://github.com/pbs05/ponwrt)（基于 ImmortalWrt master / 内核 6.18，加 Airoha AN758x PON 支持），本仓库只存"定制配方"，源码本体每次编译时从上游最新版现拉。
+
+**包体系与 Web 界面**：上游 pbs05/ponwrt 默认用 APK（`USE_APK=y`），本配方在 `config/seed.config` 显式关闭，改用 **IPK/opkg**（`opkg` 在 `!USE_APK` 时自动 DEFAULT=y）；预集成 **LuCI + Argon 默认主题**（唯一主题，mac/Aurora/material 等已移除，默认主题写死在 `files/etc/config/luci`）。`scripts/prepare.sh` 有硬校验防止 defconfig 回退到 APK 或带入旧主题。
 
 ## 固件引用台账（SOURCES）
 
