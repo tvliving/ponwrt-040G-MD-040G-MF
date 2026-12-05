@@ -163,7 +163,7 @@ jobs:
             echo "- 内核补丁：931 WAN IPv6/PPPoE 硬件卸载修复、971 SkyHigh NAND premature-ready 修复"
             echo "- 网络调优：fq qdisc / BBR / RPS 自适应 / performance 定频 / PPE bind_rate=4 / conntrack 压缩 65536"
             echo "- 光猫功能：PON 管理（naoki66 ONU 栈）、QModem、光猫一键配置（ontoneshot）、短信转发"
-            echo "- 代理：OpenClash + PassWall（mihomo v1.19.33，SHA256 校验）；远程访问插件已全砍（ddnsto/Tailscale）"
+            echo "- 代理：PassWall（Xray 核心）；OpenClash 与远程访问插件已移除（ddnsto/Tailscale）"
             echo "- 网络共享：ksmbd（内核态 SMB，Samba4 轻量替代）+ U 盘/移动硬盘挂盘（exfat/ext4/ntfs3）"
             echo "- 其他：UPnP 修复版、AdGuardHome、udpxy、SmartDNS、WOL、SQM、访问控制"
             echo ""

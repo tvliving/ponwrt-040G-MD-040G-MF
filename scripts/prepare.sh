@@ -6,7 +6,6 @@ set -euo pipefail
 MODEL="${1:?缺少机型名}"
 PROFILE="${2:?缺少 target profile}"
 SUBTARGET="${3:-an7581}"
-MIHOMO_VERSION="${MIHOMO_VERSION:-v1.19.33}"
 
 REPO="${GITHUB_WORKSPACE:?缺少 GITHUB_WORKSPACE}"
 SRC="$REPO/ponwrt"
@@ -69,7 +68,7 @@ endg
 #    - ONU 插件用 naoki66/OpenWrt_ONU_CONFIG 取代 pbs05/openwrt-pon-userspace：
 #      两者都提供 airoha-ponctl / airoha-pon-daemons / airoha-pon-debug，
 #      同时启用会产生同名包冲突
-#    - luci-app-openclash / luci-app-cpufreq 由 immortalwrt/luci feed 提供
+#    - luci-app-cpufreq 由 immortalwrt/luci feed 提供
 #    - luci-app-passwall 由 Openwrt-Passwall/passwall feed 提供，
 #      依赖包（xray-core/tcping/geoview/chinadns-ng 等）来自 passwall_packages feed，
 #      它与 immortalwrt/packages 存在同名包（tcping 等），必须后注册以覆盖
@@ -270,7 +269,7 @@ endg
 # ---------------------------------------------------------------
 group "注入机型定制 ($MODEL)"
 OVL="$SRC/files"
-mkdir -p "$OVL/etc/uci-defaults" "$OVL/etc/openclash/core" "$OVL/etc/config"
+mkdir -p "$OVL/etc/uci-defaults" "$OVL/etc/config"
 
 # ---------------------------------------------------------------
 # 3.0 静态配置文件化：原 uci-defaults 里的纯配置项（luci 主题语言 / 时区 /
@@ -629,9 +628,9 @@ exit 0
 SMSF
 
 # 3.6 代理转发调优：TCP 缓冲扩容 + conntrack 上限 + dnsmasq 缓存。
-#     OpenClash/SSR-Plus 向代理服务器发起的出站连接是本机 TCP，BBR 配合大缓冲
+#     PassWall 向代理服务器发起的出站连接是本机 TCP，BBR 配合大缓冲
 #     才能撑满高延迟大带宽链路（200ms RTT x 300Mbps 约 7.5MB 窗口，默认上限不够）；
-#     conntrack 65536 应对 mihomo 大量 UDP/QUIC 短连接，避免表满丢连接。
+#     conntrack 65536 应对 Xray 大量 UDP/QUIC 短连接，避免表满丢连接。
 cat > "$OVL/etc/sysctl.d/91-proxy-tuning.conf" <<'PROXYTUNE'
 # TCP/UDP 缓冲上限 16MB：tcp_rmem/wmem 第三列是内核自动调优上限
 net.core.rmem_max = 16777216
@@ -817,34 +816,6 @@ esac
 # 3.5 远程访问：ddnsto 已移除（2026-11-30），不再生成 99-ddnsto。
 
 chmod +x "$OVL/etc/uci-defaults/"*
-endg
-
-# ---------------------------------------------------------------
-# 4) OpenClash 内置核心：Mihomo aarch64 静态二进制
-#    luci-app-openclash 包本身不含内核，须放到 /etc/openclash/core/clash_meta
-# ---------------------------------------------------------------
-group "内置 OpenClash 内核 (Mihomo ${MIHOMO_VERSION})"
-# 供应链加固：固定版本带 SHA256 校验；上游文件被篡改时立即失败而非静默编译进固件
-MIHOMO_SHA256="ba408b317080ee265c46cb923a50018c1b82cbd708551cdd46a1e3e307396187"
-CORE_URL="https://github.com/MetaCubeX/mihomo/releases/download/${MIHOMO_VERSION}/mihomo-linux-arm64-${MIHOMO_VERSION}.gz"
-if ! curl -fL --retry 3 -o /tmp/mihomo.gz "$CORE_URL"; then
-  # 固定版本不可用时，自动从最新 release 里挑选 linux-arm64 的 .gz 资产
-  CORE_URL="$(curl -fsSL https://api.github.com/repos/MetaCubeX/mihomo/releases/latest \
-    | grep -oE 'https://[^\"]*mihomo-linux-arm64-[^\"]*\.gz' | head -1 || true)"
-  if [ -z "$CORE_URL" ]; then
-    echo "::error::无法定位 Mihomo arm64 内核"
-    exit 1
-  fi
-  curl -fL --retry 3 -o /tmp/mihomo.gz "$CORE_URL"
-fi
-if [ "$MIHOMO_VERSION" = "v1.19.33" ]; then
-  echo "$MIHOMO_SHA256  /tmp/mihomo.gz" | sha256sum -c - || { echo "::error::Mihomo 内核 SHA256 校验失败（上游文件可能被篡改）"; exit 1; }
-else
-  echo "::warning::Mihomo 使用了非固定版本（fallback），跳过哈希校验"
-fi
-gunzip -f /tmp/mihomo.gz
-install -m 0755 /tmp/mihomo "$OVL/etc/openclash/core/clash_meta"
-file "$OVL/etc/openclash/core/clash_meta"
 endg
 
 # ---------------------------------------------------------------
@@ -1077,7 +1048,7 @@ endg
 
 # 严格校验：用户要求的包必须全部入选
 for p in luci-app-onu luci-app-pon-status airoha-ponctl airoha-pond airoha-pon-debug \
-         luci-app-airoha-npu luci-app-qmodem-next qmodem sms-forwarder-next luci-app-openclash \
+         luci-app-airoha-npu luci-app-qmodem-next qmodem sms-forwarder-next \
          luci-app-passwall xray-core luci-app-cpufreq \
          zoneinfo-core zoneinfo-asia \
          luci-theme-argon luci-i18n-base-zh-cn \

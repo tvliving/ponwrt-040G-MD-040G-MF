@@ -19,7 +19,6 @@ Nokia XG-040G-MD（AN7581 四核）/ XG-040G-MF（AN7583 双核）固件构建�
 
 | 软件 | 来源 | 版本策略 | 供应链加固 |
 |---|---|---|---|
-| mihomo 内核 | https://github.com/MetaCubeX/mihomo/releases（v1.19.33 amd64） | 固定版本 | SHA256 校验：`ba408b317080ee265c46cb923a50018c1b82cbd708551cdd46a1e3e307396187` |
 | luci-app-accesscontrol | https://github.com/afala2020/luci-app-accesscontrol | 跟最新 | — |
 | luci-app-ontoneshot | https://github.com/Wenjw28/luci-app-ontoneshot | 跟最新 | — |
 | luci-app-airoha-npu | https://github.com/rchen14b/luci-app-airoha-npu | 跟最新 | — |
