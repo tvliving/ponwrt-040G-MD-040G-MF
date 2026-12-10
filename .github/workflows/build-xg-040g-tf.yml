@@ -714,6 +714,15 @@ jobs:
           done
           set +f
 
+          # PF_RING 9.4.0 的内核模块 pf_ring.c 不兼容 Linux 6.18 的
+          # proto_ops.bind 新签名（sockaddr_unsized），-Wincompatible-pointer-types
+          # 被内核当错误，导致 libpfring 编译失败。该模块由 CONFIG_ALL_KMODS
+          # 展开带入，且非 PON 必需（REQUIRED_PACKAGES 不含它），这里显式关闭。
+          sed -i -E "/^CONFIG_PACKAGE_libpfring(=| is not set)/d" \
+            "$OPENWRT_PATH/.config"
+          printf '# CONFIG_PACKAGE_libpfring is not set\n' \
+            >> "$OPENWRT_PATH/.config"
+
           grep -q "^${TARGET_CONFIG_SYMBOL}=y$" \
             "$OPENWRT_PATH/.config" \
             || { echo "::error::Configured device profile was not selected: $TARGET_CONFIG_SYMBOL"; exit 1; }
