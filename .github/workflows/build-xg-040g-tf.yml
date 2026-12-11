@@ -695,6 +695,15 @@ jobs:
             printf 'CONFIG_CCACHE=y\n' >> "$OPENWRT_PATH/.config"
           fi
 
+          # PF_RING 9.4.0 的内核模块 pf_ring.c 仍用旧 proto_ops.bind 签名
+          # (struct sockaddr *)，Linux 6.18 改成 sockaddr_unsized 后编译报
+          # -Wincompatible-pointer-types 直接中断整包编译。仅在 .config 里写
+          # "is not set" 拦不住（该包仍会进入编译图，实测 2026-12-10 三次失败），
+          # 因此直接从 feeds 移除包目录并清掉包索引，让 prepare-tmpinfo 重扫。
+          # feeds 内没有其它包依赖 libpfring，移除不影响 PON 功能。
+          rm -rf "$OPENWRT_PATH/feeds/packages/libs/libpfring"
+          rm -f "$OPENWRT_PATH/tmp/.packageinfo"
+
           make -C "$OPENWRT_PATH" defconfig
 
           # CONFIG_ALL_KMODS expands to every package visible in the feeds,
@@ -714,14 +723,15 @@ jobs:
           done
           set +f
 
-          # PF_RING 9.4.0 的内核模块 pf_ring.c 不兼容 Linux 6.18 的
-          # proto_ops.bind 新签名（sockaddr_unsized），-Wincompatible-pointer-types
-          # 被内核当错误，导致 libpfring 编译失败。该模块由 CONFIG_ALL_KMODS
-          # 展开带入，且非 PON 必需（REQUIRED_PACKAGES 不含它），这里显式关闭。
+          # libpfring 已在 defconfig 之前从 feeds 移除；这里保留一条显式 n，
+          # 万一 feeds 被重新拉回也不至于被 defconfig 再选进镜像。
           sed -i -E "/^CONFIG_PACKAGE_libpfring(=| is not set)/d" \
             "$OPENWRT_PATH/.config"
           printf '# CONFIG_PACKAGE_libpfring is not set\n' \
             >> "$OPENWRT_PATH/.config"
+          if grep -q 'PACKAGE_libpfring' "$OPENWRT_PATH/tmp/.config-package.in" 2>/dev/null; then
+            echo "::warning::libpfring 仍在包索引里（feeds 可能被重新检出），留意编译是否会再次失败"
+          fi
 
           grep -q "^${TARGET_CONFIG_SYMBOL}=y$" \
             "$OPENWRT_PATH/.config" \
