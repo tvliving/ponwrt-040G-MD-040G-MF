@@ -28,6 +28,11 @@ make -j"$(nproc)" V=s > "$REPO/build-${MODEL}.log" 2>&1
 RC=$?
 set -e
 tail -n 25 "$REPO/build-${MODEL}.log"
+# 输出 ccache 命中统计，便于确认缓存是否真正生效
+if command -v ccache >/dev/null 2>&1; then
+  echo "---- ccache 统计 ($MODEL / $SUBTARGET) ----"
+  ccache -s 2>/dev/null | head -12 || true
+fi
 if [ "$RC" -ne 0 ]; then
   echo "::error::编译失败，关键错误："
   grep -nE "Error [0-9]|error:|failed to build|No such file|fatal:|Killed" \

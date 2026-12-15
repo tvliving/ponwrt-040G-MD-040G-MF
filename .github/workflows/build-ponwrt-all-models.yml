@@ -98,6 +98,14 @@ jobs:
             subtarget: en7523
     env:
       FORCE_UNSAFE_CONFIGURE: "1"
+      # ccache 必须按内容校验编译器：CI 里每次 toolchain 都是新编译的，
+      # 默认 mtime 校验会因时间戳变化 100% miss；content 校验才能真正跨 run 命中。
+      CCACHE_DIR: ${{ github.workspace }}/cache/ccache
+      CCACHE_COMPILERCHECK: content
+      CCACHE_BASEDIR: ${{ github.workspace }}
+      CCACHE_MAXSIZE: 4G
+      CCACHE_NOHASHDIR: 'true'
+      CCACHE_SLOPPINESS: 'time_macros,include_file_mtime,include_file_ctime'
     steps:
       - name: 检出本仓库（配置与脚本）
         uses: actions/checkout@v4
@@ -143,15 +151,18 @@ jobs:
         uses: actions/cache@v4
         with:
           path: cache/ccache
-          key: ccache-ponwrt-all-${{ hashFiles('config/**', 'scripts/**', 'patches/**') }}
+          # 必须带 run_id：actions/cache 的 key 不可变，纯 hashFiles 静态 key
+          # 一旦写入就永不更新，缓存会永远冻结在第一次构建的状态。
+          # 按 subtarget 分组，避免 an7581/an7583/en7523 工具链互相污染。
+          key: ccache-ponwrt-all-${{ matrix.subtarget }}-${{ github.run_id }}
           restore-keys: |
-            ccache-ponwrt-all-
+            ccache-ponwrt-all-${{ matrix.subtarget }}-
 
       - name: 限制 ccache 体积
         run: |
           export CCACHE_DIR="$PWD/cache/ccache"
           mkdir -p "$CCACHE_DIR"
-          ccache -M 2G >/dev/null 2>&1 || true
+          ccache -M 4G >/dev/null 2>&1 || true
           ccache -s 2>/dev/null | head -10 || true
 
       - name: 准备源码 / feeds / 定制 / 配置
