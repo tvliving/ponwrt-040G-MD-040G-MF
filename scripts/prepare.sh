@@ -13,13 +13,11 @@ SRC="$REPO/ponwrt"
 SEED="${SEED_FILE:-$REPO/config/seed.config}"
 
 case "$SUBTARGET" in
-  an7581|an7583) ;;
+  an7581|an7583|en7523) ;;
   *) echo "::error::不支持的 Airoha 子目标: ${SUBTARGET}"; exit 1 ;;
 esac
-case "$MODEL:$SUBTARGET" in
-  hg5585f-ct:an7581|hg5585f-cu:an7581|xg-040g-md:an7581|xg-040g-mf:an7583|h3c_hm2004-du:an7581) ;;
-  *) echo "::error::机型与 Airoha 子目标不匹配: ${MODEL} / ${SUBTARGET}"; exit 1 ;;
-esac
+# 机型合法性在克隆源码后按上游 TARGET_DEVICES 校验，
+# 这样可以覆盖 pbs05/ponwrt 全部分支设备，也兼容本仓库新增的 140G 变体。
 
 group(){ echo "::group::$*"; }
 endg(){ echo "::endgroup::"; }
@@ -106,25 +104,41 @@ endg
 #   971 SkyHigh SPI NAND premature-ready 修复——读页/连续读就绪后二次确认
 #       状态寄存器，避免 MD/MF SkyHigh 闪存读到未就绪脏数据（伪位翻转）
 # ---------------------------------------------------------------
-group "内核补丁：931 WAN IPv6/PPPoE 卸载修复 + 971 SkyHigh 闪存修复"
+group "内核补丁：AN758x 卸载调优 + 通用闪存修复"
 PATCH_DIR="$REPO/patches"
 AIROHA_PD="$SRC/target/linux/airoha/patches-6.18"
 GENERIC_PD="$SRC/target/linux/generic/hack-6.18"
 mkdir -p "$AIROHA_PD" "$GENERIC_PD"
-cp -f "$PATCH_DIR/airoha-6.18/931-net-airoha-fix-wan-ipv6-pppoe-flow-offload.patch" \
-      "$AIROHA_PD/" || { echo "::error::931 补丁拷贝失败"; exit 1; }
+# 971 是通用 SPI-NAND 修复，三种 subtarget 都需要。
 cp -f "$PATCH_DIR/generic/971-mtd-spinand-skyhigh-premature-ready.patch" \
       "$GENERIC_PD/" || { echo "::error::971 补丁拷贝失败"; exit 1; }
-# 硬件卸载调优（移植自 lzuodongtimes/PonWrt-Offload-Tuned，基于 pbs05/ponwrt 6.18.60）：
-# 960 bind_rate 30→2 / 961 FOE DRAM 16K→32K / 962v2 桥出口 FDB 还原真实端口 /
-# 963 AN7583 DRAM→64K / 964 新增 br_fdb_find_port_rcu()（纯 RCU，数据面可用）。
-# 962v2 依赖 964 的桥层符号，五个必须同时在位，缺一即中断。
-for p in 960-ppe-bind-rate-2.patch 961-foe-dram-32k.patch \
-         962-bridge-egress-fdb-v2.patch 963-foe-dram-64k-7583.patch \
-         964-bridge-rcu-fdb.patch; do
-  cp -f "$PATCH_DIR/airoha-6.18/$p" "$AIROHA_PD/" || { echo "::error::$p 补丁拷贝失败"; exit 1; }
-done
-echo "已就位：$(basename "$AIROHA_PD"/931-*) / $(basename "$GENERIC_PD"/971-*) / 960-964 卸载调优五件套"
+# 931/960-964 针对 AN758x PPE/以太网卸载，en7523 没有对应驱动，跳过避免补丁上下文冲突。
+if [ "$SUBTARGET" != "en7523" ]; then
+  cp -f "$PATCH_DIR/airoha-6.18/931-net-airoha-fix-wan-ipv6-pppoe-flow-offload.patch" \
+        "$AIROHA_PD/" || { echo "::error::931 补丁拷贝失败"; exit 1; }
+  # 硬件卸载调优（移植自 lzuodongtimes/PonWrt-Offload-Tuned，基于 pbs05/ponwrt 6.18.60）：
+  # 960 bind_rate 30→2 / 961 FOE DRAM 16K→32K / 962v2 桥出口 FDB 还原真实端口 /
+  # 963 AN7583 DRAM→64K / 964 新增 br_fdb_find_port_rcu()（纯 RCU，数据面可用）。
+  # 962v2 依赖 964 的桥层符号，五个必须同时在位，缺一即中断。
+  for p in 960-ppe-bind-rate-2.patch 961-foe-dram-32k.patch \
+           962-bridge-egress-fdb-v2.patch 963-foe-dram-64k-7583.patch \
+           964-bridge-rcu-fdb.patch; do
+    cp -f "$PATCH_DIR/airoha-6.18/$p" "$AIROHA_PD/" || { echo "::error::$p 补丁拷贝失败"; exit 1; }
+  done
+  echo "已就位：931 / 971 / 960-964 卸载调优五件套"
+else
+  echo "en7523：跳过 AN758x 专用卸载补丁，仅保留 971 通用闪存修复"
+fi
+# XG-140G-MF 移植：jzhou404gmail/openwrt_XG-140G-MF 的 RX ring 死锁修复三件套。
+# 仅在该机型构建时放入 patch 目录，避免影响 MD/其他 AN758x 设备。
+if [ "$MODEL" = "xg-140g-mf" ]; then
+  for p in 925-net-airoha-handle-rx-no-cpu-dscp-irq.patch \
+           926-net-airoha-recover-rx-ring-hw-stall.patch \
+           927-net-airoha-grow-rx-ring4-to-128-descriptors.patch; do
+    cp -f "$PATCH_DIR/airoha-6.18/$p" "$AIROHA_PD/" || { echo "::error::$p 补丁拷贝失败"; exit 1; }
+  done
+  echo "XG-140G-MF：已加入 925/926/927 RX ring 死锁修复"
+fi
 endg
 
 # ---------------------------------------------------------------
@@ -262,6 +276,194 @@ cp "$REPO/extra/files/npu-zh.po" "$NPU_DIR/luci-app-airoha-npu/po/zh_Hans/luci-a
 grep -q 'msgstr "CPU 频率"' "$NPU_DIR/po/zh_Hans/luci-app-airoha-npu.po" || {
   echo "::error::npu 中文 po 注入失败"; exit 1; }
 echo "luci-app-airoha-npu 中文翻译已注入"
+endg
+
+# ---------------------------------------------------------------
+# 2.8) 新增机型设备定义
+#   - xg-140g-tf: 移植自 jiang123574/OpenWRT-CI-040G-MD-140G-TF-ITB
+#   - xg-140g-mf: 移植 jzhou404gmail/openwrt_XG-140G-MF 的 040G-MF 修复，
+#     在 pbs05/ponwrt 当前源码上新建 nokia_xg-140g-mf-ubi profile
+# ---------------------------------------------------------------
+group "新增机型设备定义 ($MODEL)"
+
+if [ "$MODEL" = "xg-140g-tf" ]; then
+  [ "$SUBTARGET" = "an7581" ] || { echo "::error::XG-140G-TF 必须构建 an7581"; exit 1; }
+  NW="target/linux/airoha/an7581/base-files/etc/board.d/02_network"
+  [ -f "$NW" ] || { echo "::error::缺少 AN7581 02_network"; exit 1; }
+  if ! grep -q "nokia,xg-140g-tf-ubi" "$NW"; then
+    python3 - "$NW" <<'PY'
+import sys
+p = sys.argv[1]
+t = open(p, encoding="utf-8").read()
+old = "\tnokia,xg-040g-tf-ubi)\n"
+new = "\tnokia,xg-040g-tf-ubi |\\\n\t\tnokia,xg-140g-tf-ubi)\n"
+if old not in t:
+    sys.exit("02_network 缺少 nokia,xg-040g-tf-ubi 锚点")
+open(p, "w", encoding="utf-8").write(t.replace(old, new, 1))
+PY
+    echo "已补 02_network: nokia,xg-140g-tf-ubi"
+  fi
+  DTS="target/linux/airoha/dts/an7581-nokia_xg-140g-tf-ubi.dts"
+  if [ ! -f "$DTS" ]; then
+    cat > "$DTS" <<'WRT_DTS'
+// SPDX-License-Identifier: GPL-2.0-only OR MIT
+
+#include "an7581-nokia_xg-040g-tf-common.dtsi"
+#include "an758x-nokia_xg-040g-ubi-parts.dtsi"
+
+/ {
+	model = "Nokia XG-140G-TF (UBI)";
+	compatible = "nokia,xg-140g-tf-ubi", "airoha,an7581",
+		     "airoha,en7581";
+};
+WRT_DTS
+  fi
+  MK="target/linux/airoha/image/an7581.mk"
+  if ! grep -q "^define Device/nokia_xg-140g-tf-ubi$" "$MK"; then
+    cat >> "$MK" <<'WRT_MK'
+
+define Device/nokia_xg-140g-tf-ubi
+  $(call Device/nokia_xg-040g-tf-common)
+  DEVICE_MODEL := XG-140G-TF
+  DEVICE_VARIANT := (UBI)
+  DEVICE_DTS := an7581-nokia_xg-140g-tf-ubi
+  SUPPORTED_DEVICES += nokia,xg-140g-tf-ubi
+  $(call Device/nokia_xg-040g-md-ubi-images)
+endef
+TARGET_DEVICES += nokia_xg-140g-tf-ubi
+WRT_MK
+  fi
+  grep -q "^TARGET_DEVICES += nokia_xg-140g-tf-ubi$" "$MK" || {
+    echo "::error::XG-140G-TF 设备定义写入失败"; exit 1; }
+  echo "XG-140G-TF (UBI) profile 已就位"
+fi
+
+if [ "$MODEL" = "xg-140g-mf" ]; then
+  [ "$SUBTARGET" = "an7583" ] || { echo "::error::XG-140G-MF 必须构建 an7583"; exit 1; }
+  SRC_DTS="target/linux/airoha/dts/an7583-nokia_xg-040g-mf-common.dtsi"
+  DTS_C="target/linux/airoha/dts/an7583-nokia_xg-140g-mf-common.dtsi"
+  [ -f "$SRC_DTS" ] || { echo "::error::上游缺少 040G-MF 公共 DTS"; exit 1; }
+  cp -f "$SRC_DTS" "$DTS_C"
+  python3 - "$DTS_C" <<'PY'
+import sys
+p = sys.argv[1]
+t = open(p, encoding="utf-8").read()
+i = t.index("&gdm3 {")
+head, tail = t[:i], t[i:]
+if 'openwrt,netdev-name = "lan1";' not in tail:
+    sys.exit("gdm3 缺少 netdev-name=lan1 锚点")
+if 'nvmem-cells = <&macaddr_factory_3e (0)>;' not in tail:
+    sys.exit("gdm3 缺少 MAC cell 锚点")
+tail = tail.replace('openwrt,netdev-name = "lan1";', 'openwrt,netdev-name = "wan";', 1)
+tail = tail.replace('nvmem-cells = <&macaddr_factory_3e (0)>;',
+                    'nvmem-cells = <&macaddr_factory_3e (1)>;', 1)
+open(p, "w", encoding="utf-8").write(head + tail)
+PY
+  grep -q 'openwrt,netdev-name = "wan"' "$DTS_C" || {
+    echo "::error::XG-140G-MF DTS 2.5G 口改名失败"; exit 1; }
+  grep -q 'macaddr_factory_3e (1)' "$DTS_C" || {
+    echo "::error::XG-140G-MF DTS WAN MAC 偏移改写失败"; exit 1; }
+
+  cat > "target/linux/airoha/dts/an7583-nokia_xg-140g-mf-ubi.dts" <<'WRT_DTS'
+// SPDX-License-Identifier: GPL-2.0-only OR MIT
+
+#include "an7583-nokia_xg-140g-mf-common.dtsi"
+#include "an758x-nokia_xg-040g-ubi-parts.dtsi"
+
+/ {
+	model = "Nokia XG-140G-MF (UBI)";
+	compatible = "nokia,xg-140g-mf-ubi", "airoha,an7583",
+		     "airoha,en7583";
+};
+WRT_DTS
+
+  # jzhou 的 2.5G WAN + 3x1G LAN 映射；040G-MF 原映射保持不动。
+  NW="target/linux/airoha/an7583/base-files/etc/board.d/02_network"
+  [ -f "$NW" ] || { echo "::error::缺少 AN7583 02_network"; exit 1; }
+  if ! grep -q "nokia,xg-140g-mf-ubi" "$NW"; then
+    python3 - "$NW" <<'PY'
+import sys
+p = sys.argv[1]
+t = open(p, encoding="utf-8").read()
+old = "\tnokia,xg-040g-mf|\\\n\tnokia,xg-040g-mf-ubi)\n"
+new = ("\tnokia,xg-140g-mf-ubi)\n"
+       "\t\t# XG-140G-MF: 2.5G GDM3(EN8811) is WAN, 1G switch ports are LAN.\n"
+       "\t\tucidef_set_interfaces_lan_wan \"lan2 lan3 lan4\" \"wan\"\n"
+       "\t\t;;\n") + old
+if old not in t:
+    sys.exit("02_network 缺少 nokia,xg-040g-mf 锚点")
+open(p, "w", encoding="utf-8").write(t.replace(old, new, 1))
+PY
+  fi
+  grep -q 'ucidef_set_interfaces_lan_wan "lan2 lan3 lan4" "wan"' "$NW" || {
+    echo "::error::XG-140G-MF 02_network 写入失败"; exit 1; }
+
+  # jzhou 的 AN7583 EIP93 binding 修复：补 compatible / clocks / resets。
+  DTSI="target/linux/airoha/dts/an7583.dtsi"
+  [ -f "$DTSI" ] || { echo "::error::缺少 an7583.dtsi"; exit 1; }
+  python3 - "$DTSI" <<'PY'
+import sys
+p = sys.argv[1]
+t = open(p, encoding="utf-8").read()
+old = ('\t\tcrypto@1fb70000 {\n'
+       '\t\t\tcompatible = "inside-secure,safexcel-eip93ies";\n'
+       '\t\t\treg = <0x0 0x1fb70000 0x0 0x1000>;\n\n'
+       '\t\t\tinterrupts = <GIC_SPI 44 IRQ_TYPE_LEVEL_HIGH>;\n'
+       '\t\t};')
+new = ('\t\tcrypto@1fb70000 {\n'
+       '\t\t\tcompatible = "airoha,an7583-eip93", "airoha,en7581-eip93",\n'
+       '\t\t\t\t     "inside-secure,safexcel-eip93ies";\n'
+       '\t\t\treg = <0x0 0x1fb70000 0x0 0x1000>;\n\n'
+       '\t\t\tclocks = <&scuclk EN7523_CLK_CRYPTO>;\n\n'
+       '\t\t\tinterrupts = <GIC_SPI 44 IRQ_TYPE_LEVEL_HIGH>;\n\n'
+       '\t\t\tresets = <&scuclk AN7583_CRYPTO_RST>;\n'
+       '\t\t};')
+if old in t:
+    t = t.replace(old, new, 1)
+elif 'airoha,an7583-eip93' not in t:
+    sys.exit("an7583.dtsi 缺少 EIP93 锚点且尚未修复")
+open(p, "w", encoding="utf-8").write(t)
+PY
+  grep -q 'airoha,an7583-eip93' "$DTSI" || {
+    echo "::error::XG-140G-MF EIP93 DTS 修复失败"; exit 1; }
+
+  # jzhou 的 ARMv8 crypto extensions 内核选项（EIP93 用户态加速配套）。
+  KCFG="target/linux/airoha/an7583/config-6.18"
+  for k in CONFIG_CRYPTO_AES_ARM64=y CONFIG_CRYPTO_AES_ARM64_CE=y \
+           CONFIG_CRYPTO_AES_ARM64_CE_BLK=y CONFIG_CRYPTO_AES_ARM64_CE_CCM=y \
+           CONFIG_CRYPTO_GHASH_ARM64_CE=y; do
+    grep -q "^${k}$" "$KCFG" || echo "$k" >> "$KCFG"
+  done
+
+  MK="target/linux/airoha/image/an7583.mk"
+  if ! grep -q "^define Device/nokia_xg-140g-mf-ubi$" "$MK"; then
+    cat >> "$MK" <<'WRT_MK'
+
+define Device/nokia_xg-140g-mf-ubi
+  $(call Device/nokia_xg-040g-mf-common)
+  DEVICE_MODEL := XG-140G-MF
+  DEVICE_VARIANT := (UBI)
+  DEVICE_DTS := an7583-nokia_xg-140g-mf-ubi
+  UBOOTENV_IN_UBI := 1
+  KERNEL_IN_UBI := 1
+  KERNEL := kernel-bin | gzip
+  KERNEL_INITRAMFS := kernel-bin | lzma | \
+	fit lzma $$(KDIR)/image-$$(DEVICE_DTS).dtb with-initrd | pad-to 128k
+  KERNEL_INITRAMFS_SUFFIX := -recovery.itb
+  IMAGES := sysupgrade.itb
+  IMAGE/sysupgrade.itb := append-kernel | \
+	fit gzip $$(KDIR)/image-$$(DEVICE_DTS).dtb external-static-with-rootfs | \
+	append-metadata
+  DEVICE_PACKAGES += fitblk
+  SUPPORTED_DEVICES += nokia,xg-140g-mf-ubi
+endef
+TARGET_DEVICES += nokia_xg-140g-mf-ubi
+WRT_MK
+  fi
+  grep -q "^TARGET_DEVICES += nokia_xg-140g-mf-ubi$" "$MK" || {
+    echo "::error::XG-140G-MF 设备定义写入失败"; exit 1; }
+  echo "XG-140G-MF (UBI) profile 已就位"
+fi
 endg
 
 # ---------------------------------------------------------------
@@ -772,7 +974,7 @@ SHADOW
 # 3.3 WiFi：hg5585f 系列与 HM2004-DU，SSID 以机型命名(HG5585F-CT / HM2004-DU ...)，密码八个 8
 #     不是 hg5585f/hm2004 的机型(如 xg-040g 系列)则跳过
 case "$MODEL" in
-  hg5585f-*|h3c_hm2004-du)
+  *hg5585f*|*hm2004-du|*zn515xg-d|*w1700k*|*an4475-g2|*valyrian)
     SSID="$(printf '%s' "$MODEL" | sed 's/^h3c_hm2004-du$/HM2004-DU/' | tr '[:lower:]' '[:upper:]')"
 cat > "$OVL/etc/uci-defaults/99-wifi" <<'WIFI'
 #!/bin/sh
@@ -875,6 +1077,17 @@ grep -q 'bool "Use ccache"$' config/Config-devel.in || {
   echo "CONFIG_TARGET_airoha_${SUBTARGET}_DEVICE_${PROFILE}=y"
 } > .config
 
+# 机型合法性兜底：profile 必须在当前源码的 image makefile 中真实存在。
+# 这一步替代硬编码机型白名单，使 pbs05/ponwrt 全量设备都能被工作流覆盖。
+IMGMK="target/linux/airoha/image/${SUBTARGET}.mk"
+[ -f "$IMGMK" ] || { echo "::error::找不到 image 定义: $IMGMK"; exit 1; }
+grep -qE "^TARGET_DEVICES \+= ${PROFILE}$" "$IMGMK" || {
+  echo "::error::源码中不存在设备 profile: ${SUBTARGET} / ${PROFILE}"
+  grep -E '^TARGET_DEVICES \+=' "$IMGMK" | head -40 || true
+  exit 1
+}
+echo "profile 校验通过: ${SUBTARGET} / ${PROFILE}"
+
 # ---------------------------------------------------------------
 # 6b) PPE FOE DRAM 大表依赖 CMA 16MB（移植自 Offload-Tuned）：
 #     7583 DRAM 表 64K + 7581 32K 需要连续 DMA 内存，CMA 是硬依赖。
@@ -882,10 +1095,11 @@ grep -q 'bool "Use ccache"$' config/Config-devel.in || {
 #     只写 CMA_SIZE_SEL_MBYTES 又会让 choice 其余分支变 NEW；非交互 syncconfig
 #     遇到 NEW 直接退出。964 桥层 RCU 查询需要 CONFIG_BRIDGE=y。
 # ---------------------------------------------------------------
-KCFG="$SRC/target/linux/airoha/$SUBTARGET/config-6.18"
-[ -f "$KCFG" ] || { echo "::error::找不到内核配置 $KCFG"; exit 1; }
-if ! grep -q '^CONFIG_CMA=y$' "$KCFG"; then
-  cat >> "$KCFG" <<'KCONF'
+if [ "$SUBTARGET" != "en7523" ]; then
+  KCFG="$SRC/target/linux/airoha/$SUBTARGET/config-6.18"
+  [ -f "$KCFG" ] || { echo "::error::找不到内核配置 $KCFG"; exit 1; }
+  if ! grep -q '^CONFIG_CMA=y$' "$KCFG"; then
+    cat >> "$KCFG" <<'KCONF'
 
 CONFIG_CMA=y
 CONFIG_DMA_CMA=y
@@ -899,23 +1113,26 @@ CONFIG_CMA_AREAS=7
 # CONFIG_CMA_DEBUGFS is not set
 # CONFIG_CMA_SYSFS is not set
 KCONF
+  fi
+  if ! grep -q '^CONFIG_BRIDGE=y$' "$KCFG"; then
+    echo 'CONFIG_BRIDGE=y' >> "$KCFG"
+  fi
+  for k in CONFIG_CMA=y CONFIG_DMA_CMA=y CONFIG_CMA_SIZE_MBYTES=16 \
+           CONFIG_CMA_SIZE_SEL_MBYTES=y CONFIG_CMA_ALIGNMENT=8 \
+           '# CONFIG_CMA_SIZE_SEL_PERCENTAGE is not set' \
+           '# CONFIG_CMA_DEBUGFS is not set' '# CONFIG_CMA_SYSFS is not set' \
+           CONFIG_BRIDGE=y; do
+    grep -Fq -- "$k" "$KCFG" || { echo "::error::内核配置缺少 $k"; exit 1; }
+  done
+  echo "内核配置 CMA 16MB + CONFIG_BRIDGE=y 已就位（$SUBTARGET）"
+else
+  echo "en7523：跳过 AN758x CMA/桥接调优内核片段"
 fi
-if ! grep -q '^CONFIG_BRIDGE=y$' "$KCFG"; then
-  echo 'CONFIG_BRIDGE=y' >> "$KCFG"
-fi
-for k in CONFIG_CMA=y CONFIG_DMA_CMA=y CONFIG_CMA_SIZE_MBYTES=16 \
-         CONFIG_CMA_SIZE_SEL_MBYTES=y CONFIG_CMA_ALIGNMENT=8 \
-         '# CONFIG_CMA_SIZE_SEL_PERCENTAGE is not set' \
-         '# CONFIG_CMA_DEBUGFS is not set' '# CONFIG_CMA_SYSFS is not set' \
-         CONFIG_BRIDGE=y; do
-  grep -Fq -- "$k" "$KCFG" || { echo "::error::内核配置缺少 $k"; exit 1; }
-done
-echo "内核配置 CMA 16MB + CONFIG_BRIDGE=y 已就位（$SUBTARGET）"
 
 
 # QFirehose was explicitly requested for HG5585F CT; keep it model-scoped
 # so the XG-040G-MD image does not gain an unnecessary flashing utility.
-if [[ "$MODEL" == "hg5585f-ct" ]]; then
+if [[ "$MODEL" == *"hg5585f-ct"* ]]; then
   cat >> .config <<'QFIREHOSE'
 CONFIG_PACKAGE_qmodem_INCLUDE_ADD_QFIREHOSE_SUPPORT=y
 CONFIG_PACKAGE_qfirehose=y
@@ -970,8 +1187,10 @@ done
 NFMK="$SRC/include/netfilter.mk"
 # luci-app-onu 的 LUCI_DEPENDS 含 +kmod-nf-conntrack-bridge，defconfig 一定会把它
 # 带成 =y（旧代码正是在这里把它关掉才导致依赖断裂）。这里必须保留它。
-grep -q '^CONFIG_PACKAGE_kmod-nf-conntrack-bridge=y$' .config || {
-  echo "::error::kmod-nf-conntrack-bridge 未被选中，luci-app-onu 依赖将断裂；请检查 seed.config/feeds"; exit 1; }
+if [ "$SUBTARGET" != "en7523" ]; then
+  grep -q '^CONFIG_PACKAGE_kmod-nf-conntrack-bridge=y$' .config || {
+    echo "::error::kmod-nf-conntrack-bridge 未被选中，luci-app-onu 依赖将断裂；请检查 seed.config/feeds"; exit 1; }
+fi
 if grep -q '^CONFIG_PACKAGE_kmod-nft-bridge=y$' .config; then
   echo ">>> IPK 冲突规避：从 kmod-nft-bridge 模块列表剔除 nf_conntrack_bridge.ko（保留 kmod-nf-conntrack-bridge 满足 luci-app-onu）"
   if grep -qE 'nf_add,NFT_BRIDGE,CONFIG_NF_CONNTRACK_BRIDGE,.*nf_conntrack_bridge' "$NFMK"; then
@@ -1043,11 +1262,22 @@ for dev in nokia,xg-040g-mf nokia,xg-040g-mf-ubi; do
     echo "::error::AN7583 supported_devices 补全失败: ${dev}"; exit 1
   }
 done
-echo "supported_devices 补全完成（AN7581 +7 / AN7583 +2）"
+if [ "$MODEL" = "xg-140g-tf" ]; then
+  grep -q '^  SUPPORTED_DEVICES += nokia,xg-140g-tf-ubi$' "$MK1" || {
+    echo "::error::XG-140G-TF supported_devices 缺失"; exit 1; }
+fi
+if [ "$MODEL" = "xg-140g-mf" ]; then
+  grep -q '^  SUPPORTED_DEVICES += nokia,xg-140g-mf-ubi$' "$MK2" || {
+    echo "::error::XG-140G-MF supported_devices 缺失"; exit 1; }
+fi
+echo "supported_devices 补全完成（含新增 140G 变体按需校验）"
 endg
 
 # 严格校验：用户要求的包必须全部入选
-for p in luci-app-onu luci-app-pon-status airoha-ponctl airoha-pond airoha-pon-debug \
+# en7523 是评估板，没有 AN758x PON 硬件，跳过 PON 专属包断言。
+PON_REQUIRED="luci-app-onu luci-app-pon-status airoha-ponctl airoha-pond airoha-pon-debug"
+if [ "$SUBTARGET" = "en7523" ]; then PON_REQUIRED=""; fi
+for p in $PON_REQUIRED \
          luci-app-airoha-npu luci-app-qmodem-next qmodem sms-forwarder-next \
          luci-app-passwall xray-core luci-app-cpufreq \
          zoneinfo-core zoneinfo-asia \
@@ -1074,7 +1304,7 @@ for p in luci-app-onu luci-app-pon-status airoha-ponctl airoha-pond airoha-pon-d
   fi
 done
 # QFirehose is mandatory for HG5585F CT only; fail early if feeds/defconfig drop it.
-if [[ "$MODEL" == "hg5585f-ct" ]]; then
+if [[ "$MODEL" == *"hg5585f-ct"* ]]; then
   grep -Fq "CONFIG_PACKAGE_qmodem_INCLUDE_ADD_QFIREHOSE_SUPPORT=y" .config || {
     echo "::error::HG5585F CT 缺少 QModem QFirehose 支持开关"
     exit 1

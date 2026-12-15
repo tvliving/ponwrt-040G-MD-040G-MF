@@ -6,7 +6,7 @@ MODEL="${1:?缺少机型名}"
 PROFILE="${2:?缺少 target profile}"
 SUBTARGET="${3:-an7581}"
 case "$SUBTARGET" in
-  an7581|an7583) ;;
+  an7581|an7583|en7523) ;;
   *) echo "::error::不支持的 Airoha 子目标: ${SUBTARGET}"; exit 1 ;;
 esac
 REPO="${GITHUB_WORKSPACE:?缺少 GITHUB_WORKSPACE}"
@@ -64,11 +64,14 @@ if [ -z "$MAIN" ]; then
   echo "::error::未定位到 sysupgrade 主固件"
   exit 1
 fi
-mv -v "$MAIN" "$OUT/${FWNAME}.itb"
-echo "固件名: ${FWNAME}.itb"
+# 保留上游原始扩展名：MD/MF/140G 为 .itb，部分 pbs05 机型为 .bin/.tar。
+FWEXT="${MAIN##*.}"
+[ -n "$FWEXT" ] || FWEXT="bin"
+mv -v "$MAIN" "$OUT/${FWNAME}.${FWEXT}"
+echo "固件名: ${FWNAME}.${FWEXT}"
 
 {
-  echo "固件名:   ${FWNAME}.itb"
+  echo "固件名:   ${FWNAME}.${FWEXT}"
   echo "机型:     $MODEL"
   echo "Profile:  $PROFILE"
   echo "子目标:   airoha/$SUBTARGET"
@@ -78,7 +81,7 @@ echo "固件名: ${FWNAME}.itb"
 } > "$OUT/${FWNAME}-BUILD-INFO.txt"
 # 只保留统一命名后的固件与构建信息，避免旧名产物混进 Release
 find "$OUT" -maxdepth 1 -type f \
-  ! -name "${FWNAME}.itb" ! -name "${FWNAME}-BUILD-INFO.txt" -delete
+  ! -name "${FWNAME}.${FWEXT}" ! -name "${FWNAME}-BUILD-INFO.txt" -delete
 ls -lh "$OUT"
 endg
 
@@ -91,8 +94,8 @@ up_d=$(git -C "$SRC" log -1 --format=%cd --date=iso-strict 2>/dev/null || echo u
 {
   echo "### $MODEL"
   echo ""
-  echo "- 固件: ${FWNAME}.itb"
-  echo "- SHA256: $(sha256sum "$OUT/${FWNAME}.itb" | cut -d' ' -f1)"
+  echo "- 固件: ${FWNAME}.${FWEXT}"
+  echo "- SHA256: $(sha256sum "$OUT/${FWNAME}.${FWEXT}" | cut -d' ' -f1)"
   echo "- 内核: Linux $kv"
   echo "- 上游: pbs05/ponwrt $up_c（$up_d）"
   echo "- Profile: $PROFILE（airoha/$SUBTARGET）"
