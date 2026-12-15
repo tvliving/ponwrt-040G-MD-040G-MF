@@ -129,15 +129,16 @@ if [ "$SUBTARGET" != "en7523" ]; then
 else
   echo "en7523：跳过 AN758x 专用卸载补丁，仅保留 971 通用闪存修复"
 fi
-# XG-140G-MF 移植：jzhou404gmail/openwrt_XG-140G-MF 的 RX ring 死锁修复三件套。
+# XG-140G-MF 移植：jzhou404gmail/openwrt_XG-140G-MF 的 RX ring 死锁修复。
 # 仅在该机型构建时放入 patch 目录，避免影响 MD/其他 AN758x 设备。
+# 注意：927(grow ring4->128) 已由 pbs05 内核自带的 182-v7.4 补丁实现
+# (ring4=128 且 fallback 16->32)，再注入会 hunk 冲突，故不再加入。
 if [ "$MODEL" = "xg-140g-mf" ]; then
   for p in 925-net-airoha-handle-rx-no-cpu-dscp-irq.patch \
-           926-net-airoha-recover-rx-ring-hw-stall.patch \
-           927-net-airoha-grow-rx-ring4-to-128-descriptors.patch; do
+           926-net-airoha-recover-rx-ring-hw-stall.patch; do
     cp -f "$PATCH_DIR/airoha-6.18/$p" "$AIROHA_PD/" || { echo "::error::$p 补丁拷贝失败"; exit 1; }
   done
-  echo "XG-140G-MF：已加入 925/926/927 RX ring 死锁修复"
+  echo "XG-140G-MF：已加入 925/926 RX ring 死锁修复（927 由内核 182 补丁覆盖）"
 fi
 endg
 
