@@ -83,6 +83,10 @@ src-git onu https://github.com/naoki66/OpenWrt_ONU_CONFIG.git;main
 src-git qmodem https://github.com/FUjr/QModem.git;main
 src-git passwall_packages https://github.com/Openwrt-Passwall/openwrt-passwall-packages.git
 src-git passwall https://github.com/Openwrt-Passwall/openwrt-passwall.git
+# iStore 应用市场：immortalwrt/luci 主分支不含 luci-app-store，需单独引入
+# 官方 feed（linkease/istore，与 istoreos/istore 同源）。UI 自带简体中文
+# translations/zh-cn，运行时跟随 LuCI lang=zh_cn 显示中文。
+src-git istore https://github.com/linkease/istore.git;main
 FEEDS
 cat feeds.conf
 ./scripts/feeds update -a
@@ -1280,6 +1284,7 @@ if [ "$SUBTARGET" = "en7523" ]; then PON_REQUIRED=""; fi
 for p in $PON_REQUIRED \
          luci-app-airoha-npu luci-app-qmodem-next qmodem sms-forwarder-next \
          luci-app-passwall xray-core luci-app-cpufreq \
+         luci-app-store luci-lib-taskd \
          zoneinfo-core zoneinfo-asia \
          luci-theme-argon luci-i18n-base-zh-cn \
          usb-modeswitch kmod-usb-net-qmi-wwan chat comgt \
