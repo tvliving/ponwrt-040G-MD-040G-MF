@@ -1128,6 +1128,16 @@ KCONF
   echo "内核配置 CMA 16MB + CONFIG_BRIDGE=y 已就位（$SUBTARGET）"
 else
   echo "en7523：跳过 AN758x CMA/桥接调优内核片段"
+  # en7523 的 config-6.18 缺少 TCP_CONG_BBR1 符号声明（an7581/an7583 的
+  # config-6.18 都有此行），而上游补丁给 TCP 拥塞控制新增了 BBRv1 选项，
+  # 非交互 syncconfig 遇到 NEW 符号直接报错退出（"BBRv1 TCP (TCP_CONG_BBR1)
+  # [N/m/y/?] (NEW)" → syncconfig Error 1）。补全该行使其保持关闭即可。
+  KCFG="$SRC/target/linux/airoha/en7523/config-6.18"
+  [ -f "$KCFG" ] || { echo "::error::找不到 en7523 内核配置 $KCFG"; exit 1; }
+  if ! grep -q 'TCP_CONG_BBR1' "$KCFG"; then
+    echo '# CONFIG_TCP_CONG_BBR1 is not set' >> "$KCFG"
+    echo "en7523: 已补全 # CONFIG_TCP_CONG_BBR1 is not set（消除 syncconfig NEW 符号）"
+  fi
 fi
 
 
@@ -1203,23 +1213,31 @@ else
   echo ">>> kmod-nft-bridge 未选中，无需剔除 nf_conntrack_bridge"
 fi
 
-# AN7583 的 XG-040G-MF UBI 设备还声明了首次烧录用 BL31/U-Boot 独立产物。
+# AN7581/AN7583 的部分设备声明了首次烧录用 BL31/U-Boot/chainload 独立产物。
 # 本工作流只发布 sysupgrade.itb，且上面已关闭对应 bootloader/ATF 包；
-# 移除该临时源码树中的独立 ARTIFACT 规则，避免无关的 fiptool 产物步骤失败。
-if [ "$SUBTARGET" = "an7583" ]; then
-  MK="target/linux/airoha/image/an7583.mk"
-  [ -f "$MK" ] || { echo "::error::缺少 AN7583 image 定义: $MK"; exit 1; }
-  grep -q '^define Device/nokia_xg-040g-mf-ubi$' "$MK" || {
-    echo "::error::上游未找到 XG-040G-MF UBI profile，停止构建"
-    exit 1
-  }
-  sed -i -E '/^[[:space:]]*ARTIFACT/d' "$MK"
-  if grep -qE '^[[:space:]]*ARTIFACT' "$MK"; then
-    echo "::error::AN7583 独立 ARTIFACT 规则未能全部移除"
-    exit 1
-  fi
-  echo "AN7583: 已保留 sysupgrade.itb，跳过独立 bootloader artifacts"
-fi
+# 移除该临时源码树中的独立 ARTIFACT 规则，避免无关的 fiptool 产物步骤失败：
+#   - AN7581: airoha_an7581-evb-multievb / nokia_valyrian 的 preloader/fip 需
+#     staging_dir/host/bin/fiptool（host tool 未构建 → Error 127）；
+#     gemtek_w1700k-ubi 的 chainload-uboot.itb 依赖 an7581_gemtek_w1700k-u-boot.bin。
+#   - AN7583: XG-040G-MF UBI 的 BL31/U-Boot 独立产物同理。
+case "$SUBTARGET" in
+  an7581|an7583)
+    MK="target/linux/airoha/image/${SUBTARGET}.mk"
+    [ -f "$MK" ] || { echo "::error::缺少 ${SUBTARGET} image 定义: $MK"; exit 1; }
+    if [ "$SUBTARGET" = "an7583" ]; then
+      grep -q '^define Device/nokia_xg-040g-mf-ubi$' "$MK" || {
+        echo "::error::上游未找到 XG-040G-MF UBI profile，停止构建"
+        exit 1
+      }
+    fi
+    sed -i -E '/^[[:space:]]*ARTIFACT/d' "$MK"
+    if grep -qE '^[[:space:]]*ARTIFACT' "$MK"; then
+      echo "::error::${SUBTARGET} 独立 ARTIFACT 规则未能全部移除"
+      exit 1
+    fi
+    echo "${SUBTARGET}: 已保留 sysupgrade.itb，跳过独立 bootloader artifacts"
+    ;;
+esac
 
 # ---------------------------------------------------------------
 # sysupgrade 元数据兼容修复：补全 image SUPPORTED_DEVICES
