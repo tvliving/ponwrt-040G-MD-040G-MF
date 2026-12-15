@@ -566,12 +566,6 @@ jobs:
         working-directory: openwrt
         run: |
           set -euo pipefail
-          # iStore 应用市场：immortalwrt/luci 主分支不含 luci-app-store，
-          # 官方 feed 为 linkease/istore（与 istoreos/istore 同源）。
-          # 追加到源码 feeds.conf.default，使 feeds update -a 拉取 feeds/istore，
-          # 随后 FEED_REVISIONS 里的 istore pin 才能命中已存在的 git 目录。
-          grep -q '^src-git istore ' feeds.conf.default || \
-            echo 'src-git istore https://github.com/linkease/istore.git;main' >> feeds.conf.default
           for attempt in 1 2 3; do
             if ./scripts/feeds update -a; then
               break
