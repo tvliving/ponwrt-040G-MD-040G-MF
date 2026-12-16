@@ -1138,6 +1138,14 @@ else
     echo '# CONFIG_TCP_CONG_BBR1 is not set' >> "$KCFG"
     echo "en7523: 已补全 # CONFIG_TCP_CONG_BBR1 is not set（消除 syncconfig NEW 符号）"
   fi
+  # 上游内核 6.18.60 新增 Mediatek hardware ECC engine（MTD_NAND_ECC_MEDIATEK），
+  # en7523 的 config-6.18 同样缺该符号声明；非交互 syncconfig 遇到
+  # "Mediatek hardware ECC engine (MTD_NAND_ECC_MEDIATEK) [N/m/y/?] (NEW)"
+  # 会直接 Error 1。en7523 评估板不需要该 ECC 驱动，补 not set 即可。
+  if ! grep -q 'MTD_NAND_ECC_MEDIATEK' "$KCFG"; then
+    echo '# CONFIG_MTD_NAND_ECC_MEDIATEK is not set' >> "$KCFG"
+    echo "en7523: 已补全 # CONFIG_MTD_NAND_ECC_MEDIATEK is not set（消除 syncconfig NEW 符号）"
+  fi
 fi
 
 
