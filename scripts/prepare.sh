@@ -1128,24 +1128,43 @@ KCONF
   echo "内核配置 CMA 16MB + CONFIG_BRIDGE=y 已就位（$SUBTARGET）"
 else
   echo "en7523：跳过 AN758x CMA/桥接调优内核片段"
-  # en7523 的 config-6.18 缺少 TCP_CONG_BBR1 符号声明（an7581/an7583 的
-  # config-6.18 都有此行），而上游补丁给 TCP 拥塞控制新增了 BBRv1 选项，
-  # 非交互 syncconfig 遇到 NEW 符号直接报错退出（"BBRv1 TCP (TCP_CONG_BBR1)
-  # [N/m/y/?] (NEW)" → syncconfig Error 1）。补全该行使其保持关闭即可。
   KCFG="$SRC/target/linux/airoha/en7523/config-6.18"
   [ -f "$KCFG" ] || { echo "::error::找不到 en7523 内核配置 $KCFG"; exit 1; }
-  if ! grep -q 'TCP_CONG_BBR1' "$KCFG"; then
-    echo '# CONFIG_TCP_CONG_BBR1 is not set' >> "$KCFG"
-    echo "en7523: 已补全 # CONFIG_TCP_CONG_BBR1 is not set（消除 syncconfig NEW 符号）"
-  fi
-  # 上游内核 6.18.60 新增 Mediatek hardware ECC engine（MTD_NAND_ECC_MEDIATEK），
-  # en7523 的 config-6.18 同样缺该符号声明；非交互 syncconfig 遇到
-  # "Mediatek hardware ECC engine (MTD_NAND_ECC_MEDIATEK) [N/m/y/?] (NEW)"
-  # 会直接 Error 1。en7523 评估板不需要该 ECC 驱动，补 not set 即可。
-  if ! grep -q 'MTD_NAND_ECC_MEDIATEK' "$KCFG"; then
-    echo '# CONFIG_MTD_NAND_ECC_MEDIATEK is not set' >> "$KCFG"
-    echo "en7523: 已补全 # CONFIG_MTD_NAND_ECC_MEDIATEK is not set（消除 syncconfig NEW 符号）"
-  fi
+  # en7523 的 config-6.18 是旧基线，比 an7581/an7583 少一批符号声明。新内核
+  # （6.18.60+）给这些符号加了 prompt，非交互 syncconfig 遇到
+  # "(XXX) [N/m/y/?] (NEW)" 会直接 Error 1 —— 已逐个复现 TCP_CONG_BBR1 /
+  # MTD_NAND_ECC_MEDIATEK / PHY_AIROHA_AN7583_PCIE，补一个冒一个。
+  # 根治：以两个兄弟 subtarget 的 config 为参照，把 en7523 缺失的符号统一
+  # 补 not set（保持内核默认）；真正需要的符号由 Kconfig select 自动打开，
+  # 不受声明值影响。内核再升级时只要兄弟 config 更新，这里自动同步。
+  python3 - "$KCFG" "$SRC/target/linux/airoha/an7583/config-6.18" \
+    "$SRC/target/linux/airoha/an7581/config-6.18" <<'PYEOF'
+import sys, re
+kcfg, ref3, ref1 = sys.argv[1:4]
+def syms(fn):
+    out = set()
+    try:
+        for line in open(fn, encoding='utf-8', errors='replace'):
+            m = re.match(r'^(?:# )?CONFIG_([A-Za-z0-9_]+)\b', line)
+            if m:
+                out.add(m.group(1))
+    except FileNotFoundError:
+        pass
+    return out
+en = syms(kcfg)
+refs = syms(ref3) | syms(ref1)
+missing = sorted(refs - en)
+if missing:
+    with open(kcfg, 'a', encoding='utf-8') as f:
+        f.write('\n# === auto-synced: fill missing symbol decls to avoid syncconfig NEW (scripts/prepare.sh) ===\n')
+        for s in missing:
+            f.write('# CONFIG_%s is not set\n' % s)
+print('en7523: 自动补齐 %d 个缺失符号声明（syncconfig NEW 根治）' % len(missing))
+PYEOF
+  # 确认历史报错符号均已声明，避免回归
+  for k in TCP_CONG_BBR1 MTD_NAND_ECC_MEDIATEK PHY_AIROHA_AN7583_PCIE; do
+    grep -q "$k" "$KCFG" || { echo "::error::en7523 内核配置仍缺 $k 声明"; exit 1; }
+  done
 fi
 
 
