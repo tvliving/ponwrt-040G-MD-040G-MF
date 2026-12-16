@@ -1141,25 +1141,56 @@ else
     "$SRC/target/linux/airoha/an7581/config-6.18" <<'PYEOF'
 import sys, re
 kcfg, ref3, ref1 = sys.argv[1:4]
-def syms(fn):
-    out = set()
+def vals(fn):
+    d = {}
     try:
         for line in open(fn, encoding='utf-8', errors='replace'):
-            m = re.match(r'^(?:# )?CONFIG_([A-Za-z0-9_]+)\b', line)
-            if m:
-                out.add(m.group(1))
+            m = re.match(r'^(?:# )?CONFIG_([A-Za-z0-9_]+)\b(?:=(.*))?', line.rstrip('\n'))
+            if not m:
+                continue
+            name, v = m.group(1), m.group(2)
+            if line.startswith('# '):
+                d[name] = None
+            else:
+                d[name] = v if v is not None else ''
     except FileNotFoundError:
         pass
-    return out
-en = syms(kcfg)
-refs = syms(ref3) | syms(ref1)
-missing = sorted(refs - en)
-if missing:
-    with open(kcfg, 'a', encoding='utf-8') as f:
+    return d
+en = vals(kcfg)
+r3, r1 = vals(ref3), vals(ref1)
+missing = sorted((set(r3) | set(r1)) - set(en))
+def nonbool(s):
+    for d in (r3, r1):
+        v = d.get(s)
+        if v is not None and v not in ('y', 'm', 'n', ''):
+            return True
+    return False
+# 非布尔符号不能写 "not set"：syncconfig 会warning "symbol value 'n' invalid"
+# 并把它当成未赋值，进而报 (NEW) 退出。arm64 兄弟 config 的数值不能照抄到
+# 32bit arm（如 ARCH_MMAP_RND_BITS=18 超过 arm32 上限 16），这里用 arm32
+# 安全值；无 prompt 的 int/hex/string 直接不写，让 Kconfig 自己取默认值。
+fixed = {
+    'ARCH_FORCE_MAX_ORDER': '10',
+    'ARCH_MMAP_RND_BITS': '8',
+    'SERIAL_8250_NR_UARTS': '5',
+    'SERIAL_8250_RUNTIME_UARTS': '5',
+    'THERMAL_EMERGENCY_POWEROFF_DELAY_MS': '0',
+}
+lines = []
+skipped = []
+for s in missing:
+    if nonbool(s):
+        if s in fixed:
+            lines.append('CONFIG_%s=%s\n' % (s, fixed[s]))
+        else:
+            skipped.append(s)
+    else:
+        lines.append('# CONFIG_%s is not set\n' % s)
+if lines:
+    with open(kcfg, 'a', encoding='utf-8', newline='\n') as f:
         f.write('\n# === auto-synced: fill missing symbol decls to avoid syncconfig NEW (scripts/prepare.sh) ===\n')
-        for s in missing:
-            f.write('# CONFIG_%s is not set\n' % s)
-print('en7523: 自动补齐 %d 个缺失符号声明（syncconfig NEW 根治）' % len(missing))
+        f.writelines(lines)
+print('en7523: 自动补齐 %d 个符号声明（跳过 %d 个非布尔符号，整数用 arm32 安全值）' % (len(lines), len(skipped)))
 PYEOF
   # 确认历史报错符号均已声明，避免回归
   for k in TCP_CONG_BBR1 MTD_NAND_ECC_MEDIATEK PHY_AIROHA_AN7583_PCIE; do
