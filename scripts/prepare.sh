@@ -1078,6 +1078,14 @@ grep -q 'bool "Use ccache"$' config/Config-devel.in || {
   echo "CONFIG_TARGET_airoha_${SUBTARGET}_DEVICE_${PROFILE}=y"
 } > .config
 
+# en7523 是 32bit ARM，kmod-tcp-bbr 里的 tcp_bbr.ko 使用裸 64bit 除法，
+# GCC 会生成 __aeabi_uldivmod 调用；32bit ARM 内核不导出该符号，modpost 报
+# "__aeabi_uldivmod [net/ipv4/tcp_bbr.ko] undefined" 直接失败。
+# 该评估板不依赖 BBR，显式关掉该包（seed.config 里是全局 =y）。
+if [ "$SUBTARGET" = "en7523" ]; then
+  echo '# CONFIG_PACKAGE_kmod-tcp-bbr is not set' >> .config
+fi
+
 # 机型合法性兜底：profile 必须在当前源码的 image makefile 中真实存在。
 # 这一步替代硬编码机型白名单，使 pbs05/ponwrt 全量设备都能被工作流覆盖。
 IMGMK="target/linux/airoha/image/${SUBTARGET}.mk"
@@ -1353,7 +1361,11 @@ endg
 # 严格校验：用户要求的包必须全部入选
 # en7523 是评估板，没有 AN758x PON 硬件，跳过 PON 专属包断言。
 PON_REQUIRED="luci-app-onu luci-app-pon-status airoha-ponctl airoha-pond airoha-pon-debug"
-if [ "$SUBTARGET" = "en7523" ]; then PON_REQUIRED=""; fi
+BBR_REQUIRED="kmod-tcp-bbr"
+if [ "$SUBTARGET" = "en7523" ]; then
+  PON_REQUIRED=""
+  BBR_REQUIRED=""
+fi
 for p in $PON_REQUIRED \
          luci-app-airoha-npu luci-app-qmodem-next qmodem sms-forwarder-next \
          luci-app-passwall xray-core luci-app-cpufreq \
@@ -1362,7 +1374,7 @@ for p in $PON_REQUIRED \
          usb-modeswitch kmod-usb-net-qmi-wwan chat comgt \
          kmod-usb-serial-sierrawireless kmod-mtk-t7xx \
          autocore kmod-crypto-hw-eip93 kmod-cryptodev openssl-util \
-         libopenssl-devcrypto kmod-tcp-bbr \
+         libopenssl-devcrypto ${BBR_REQUIRED:-kmod-tcp-bbr} \
          luci-app-ontoneshot luci-app-wol luci-i18n-wol-zh-cn \
          ksmbd-server luci-app-ksmbd ksmbd-hotplug block-mount blockd \
          kmod-usb-storage kmod-usb-storage-uas kmod-scsi-core \
