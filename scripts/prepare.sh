@@ -1374,7 +1374,7 @@ for p in $PON_REQUIRED \
          usb-modeswitch kmod-usb-net-qmi-wwan chat comgt \
          kmod-usb-serial-sierrawireless kmod-mtk-t7xx \
          autocore kmod-crypto-hw-eip93 kmod-cryptodev openssl-util \
-         libopenssl-devcrypto ${BBR_REQUIRED:-kmod-tcp-bbr} \
+         libopenssl-devcrypto ${BBR_REQUIRED-kmod-tcp-bbr} \
          luci-app-ontoneshot luci-app-wol luci-i18n-wol-zh-cn \
          ksmbd-server luci-app-ksmbd ksmbd-hotplug block-mount blockd \
          kmod-usb-storage kmod-usb-storage-uas kmod-scsi-core \
