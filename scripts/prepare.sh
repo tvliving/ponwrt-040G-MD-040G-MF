@@ -150,17 +150,17 @@ if [ "$MODEL" = "xg-140g-mf" ]; then
   done
   echo "XG-140G-MF：已加入 925/926 RX ring 死锁修复（927 由内核 182 补丁覆盖）"
 fi
-# 新上游(6.18.67)内置 932 桥端口卸载，与源码 fork 自带的 998-10/11/12
-# intra-BSS PPE offload 改同一段 airoha_ppe.c(dev_fill_forward_path)，
-# 998-10 的 Hunk#9 必然 FAILED 导致 target/linux 编译中断。检测到 932 时
-# 一并移除 intra-BSS 三件套(功能与 932 重叠，以更优上游实现为准)，
-# 保留独立的 998-03/04/13。
+# 新上游(6.18.67)内置 928/932 桥端口卸载 + bind_rate 调优，与源码 fork
+# 自带的 998-*/999-* 深度 QoS/转发优化补丁改同一批 airoha_ppe.c/eth.c 代码，
+# 逐个 hunk 冲突(998-10 Hunk#9、999-03 Hunk#1...)会反复中断 target/linux 编译。
+# 这些是 pbs05 的激进性能优化(QoS 学习/intra-BSS/irq marker 等)，非启动与联网必需，
+# 上游原生实现已足够。检测到 932 时一次性移除整批，避免逐个失败反复重跑。
 if ls "$AIROHA_PD"/932-*bridge-fdb-port-offload.patch >/dev/null 2>&1; then
-  for p in "$AIROHA_PD"/998-10-*intra-bss*.patch \
-           "$AIROHA_PD"/998-11-*intra-bss*.patch \
-           "$AIROHA_PD"/998-12-*intra-bss*.patch; do
-    if [ -f "$p" ]; then rm -f "$p"; echo "移除与 932 冲突的补丁: $(basename "$p")"; fi
+  removed=0
+  for p in "$AIROHA_PD"/998-*.patch "$AIROHA_PD"/999-*.patch; do
+    if [ -f "$p" ]; then rm -f "$p"; echo "移除与新上游冲突的 QoS 优化补丁: $(basename "$p")"; removed=$((removed+1)); fi
   done
+  echo "共移除 $removed 个 998/999 系列补丁(保留上游原生 928/932 实现)"
 fi
 endg
 
