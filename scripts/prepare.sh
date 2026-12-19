@@ -120,12 +120,22 @@ if [ "$SUBTARGET" != "en7523" ]; then
   # 960 bind_rate 30→2 / 961 FOE DRAM 16K→32K / 962v2 桥出口 FDB 还原真实端口 /
   # 963 AN7583 DRAM→64K / 964 新增 br_fdb_find_port_rcu()（纯 RCU，数据面可用）。
   # 962v2 依赖 964 的桥层符号，五个必须同时在位，缺一即中断。
-  for p in 960-ppe-bind-rate-2.patch 961-foe-dram-32k.patch \
-           962-bridge-egress-fdb-v2.patch 963-foe-dram-64k-7583.patch \
-           964-bridge-rcu-fdb.patch; do
-    cp -f "$PATCH_DIR/airoha-6.18/$p" "$AIROHA_PD/" || { echo "::error::$p 补丁拷贝失败"; exit 1; }
-  done
-  echo "已就位：931 / 971 / 960-964 卸载调优五件套"
+  #
+  # 新上游（内核 6.18.67+）已内置等价且更优的实现：
+  #   928-expose-PPE-bind-rate-threshold  (bind_rate 改为 debugfs 运行时可调)
+  #   932-...-support-bridge-fdb-port-offload (dev_fill_forward_path 无锁解析桥端口)
+  # 它们改的是同一段 airoha_ppe.c，旧补丁再打必然 hunk 冲突导致编译中断。
+  # 检测到上游 932 即在位时，跳过整套旧 960-964，直接用上游原生实现。
+  if ls "$AIROHA_PD"/932-*bridge-fdb-port-offload.patch >/dev/null 2>&1; then
+    echo "上游已内置 928/932 桥端口卸载 + bind_rate 调优，跳过旧 960-964（避免 airoha_ppe.c 冲突）"
+  else
+    for p in 960-ppe-bind-rate-2.patch 961-foe-dram-32k.patch \
+             962-bridge-egress-fdb-v2.patch 963-foe-dram-64k-7583.patch \
+             964-bridge-rcu-fdb.patch; do
+      cp -f "$PATCH_DIR/airoha-6.18/$p" "$AIROHA_PD/" || { echo "::error::$p 补丁拷贝失败"; exit 1; }
+    done
+    echo "已就位：931 / 971 / 960-964 卸载调优五件套"
+  fi
 else
   echo "en7523：跳过 AN758x 专用卸载补丁，仅保留 971 通用闪存修复"
 fi
