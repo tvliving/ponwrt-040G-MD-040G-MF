@@ -150,6 +150,18 @@ if [ "$MODEL" = "xg-140g-mf" ]; then
   done
   echo "XG-140G-MF：已加入 925/926 RX ring 死锁修复（927 由内核 182 补丁覆盖）"
 fi
+# 新上游(6.18.67)内置 932 桥端口卸载，与源码 fork 自带的 998-10/11/12
+# intra-BSS PPE offload 改同一段 airoha_ppe.c(dev_fill_forward_path)，
+# 998-10 的 Hunk#9 必然 FAILED 导致 target/linux 编译中断。检测到 932 时
+# 一并移除 intra-BSS 三件套(功能与 932 重叠，以更优上游实现为准)，
+# 保留独立的 998-03/04/13。
+if ls "$AIROHA_PD"/932-*bridge-fdb-port-offload.patch >/dev/null 2>&1; then
+  for p in "$AIROHA_PD"/998-10-*intra-bss*.patch \
+           "$AIROHA_PD"/998-11-*intra-bss*.patch \
+           "$AIROHA_PD"/998-12-*intra-bss*.patch; do
+    if [ -f "$p" ]; then rm -f "$p"; echo "移除与 932 冲突的补丁: $(basename "$p")"; fi
+  done
+fi
 endg
 
 # ---------------------------------------------------------------
