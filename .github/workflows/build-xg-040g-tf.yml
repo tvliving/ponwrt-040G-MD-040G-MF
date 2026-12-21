@@ -700,9 +700,28 @@ jobs:
           # -Wincompatible-pointer-types 直接中断整包编译。仅在 .config 里写
           # "is not set" 拦不住（该包仍会进入编译图，实测 2026-12-10 三次失败），
           # 因此直接从 feeds 移除包目录并清掉包索引，让 prepare-tmpinfo 重扫。
-          # feeds 内没有其它包依赖 libpfring，移除不影响 PON 功能。
           rm -rf "$OPENWRT_PATH/feeds/packages/libs/libpfring"
           rm -f "$OPENWRT_PATH/tmp/.packageinfo"
+
+          # aic8800：Linux 6.18 把 cfg80211_ops 的 add_key/get_key/del_key 里
+          # key_index 参数由 bool 改成了 enum nl80211_key_type，上游 aic8800
+          # (2026.03.10) 仍用旧签名，编译报 -Wincompatible-pointer-types 直接中断
+          # （rwnx_main.c:5488-5490，实测 2026-12-21 三次重试全部失败在同一处）。
+          # 该包在 PonWrt 核心树 package/kernel/aic8800（不是 feeds 包），
+          # CONFIG_ALL_KMODS 会把它拉进编译图，仅写 "is not set" 拦不住。
+          # 同目录有 4 个 KernelPackage 且共用一个 .built，任何一个被选中，
+          # SDIO/USB/PCIe 就会一起编，所以必须整体移出包索引：
+          # 该目录只有 Makefile + patches，拿走 Makefile 即可（patches 留着无害）。
+          # 本机型是 AN7581 PON 光猫，没有 aic8800 无线/蓝牙硬件，移除不影响功能。
+          aic8800_dir="$OPENWRT_PATH/package/kernel/aic8800"
+          if [ -f "$aic8800_dir/Makefile" ]; then
+            mkdir -p "$OPENWRT_PATH/.ponwrt-disabled-packages"
+            mv "$aic8800_dir/Makefile" \
+               "$OPENWRT_PATH/.ponwrt-disabled-packages/aic8800.Makefile"
+            rm -f "$OPENWRT_PATH/tmp/.packageinfo" \
+                  "$OPENWRT_PATH/tmp/.config-package.in"
+            echo "::notice::aic8800 已移出包索引（内核 6.18 nl80211 key_index 签名不兼容，且本机型无此硬件）"
+          fi
 
           make -C "$OPENWRT_PATH" defconfig
 
@@ -722,6 +741,17 @@ jobs:
               >> "$OPENWRT_PATH/.config"
           done
           set +f
+
+          # aic8800 的 Makefile 已被移走；这里再补一遍显式 n，
+          # 万一 feeds/PonWrt 更新把它带回来也不会被重新选进编译图。
+          for package in kmod-aic8800-btusb kmod-aic8800-pcie kmod-aic8800-sdio \
+                         kmod-aic8800-usb aic8800-pcie-firmware \
+                         aic8800-sdio-firmware aic8800-usb-firmware; do
+            sed -i -E "/^CONFIG_PACKAGE_${package}(=| is not set)/d" \
+              "$OPENWRT_PATH/.config"
+            printf '# CONFIG_PACKAGE_%s is not set\n' "$package" \
+              >> "$OPENWRT_PATH/.config"
+          done
 
           # libpfring 已在 defconfig 之前从 feeds 移除；这里保留一条显式 n，
           # 万一 feeds 被重新拉回也不至于被 defconfig 再选进镜像。
