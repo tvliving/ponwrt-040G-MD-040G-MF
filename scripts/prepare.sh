@@ -1301,6 +1301,47 @@ else
   echo ">>> kmod-nft-bridge 未选中，无需剔除 nf_conntrack_bridge"
 fi
 
+# ---------------------------------------------------------------------------
+# 补 include/image-commands.mk 缺失的 Build/gzip
+#
+# pbs05/ponwrt 的 include/image-commands.mk 相比 OpenWrt 上游**漏了一个
+# define Build/gzip**（上游在 Build/libdeflate-gzip 与 Build/gzip-filename
+# 之间，ponwrt 直接从 libdeflate-gzip 跳到了 gzip-filename）。实测对比两版文件，
+# 「上游有而 ponwrt 没有」的 Build/* 定义恰好只有 gzip 这一个：
+#   comm -23 <(grep -oE '^define Build/[a-z-]+' 官方) <(同 ponwrt)  ->  gzip
+#
+# 而 airoha 的镜像规则会用到它，于是 image 阶段直接报错、整个 target/linux
+# install 返回 Error 2：
+#   Makefile:36: *** Missing Build/gzip.  Stop.
+#   make[5]: *** [Makefile:15: install] Error 2
+#   ERROR: target/linux failed to build.
+# 受影响机型（run 50929157272 / 50930448533 / 50931971376）：
+#   xg-140g-mf / xg-040g-tf / znxt_zn515xg-d / fiberhome_hg5585f-*（4 个）
+# 而同一批里的 fiberhome_hg5382a、nokia_*、gemtek_* 等 18 个机型是成功的，
+# 说明只有命中该镜像规则的设备会踩到。
+#
+# 补法与上游完全一致（gzip -9n 后原子替换），幂等：已存在则不重复写。
+ICMD="$SRC/include/image-commands.mk"
+if [ -f "$ICMD" ] && ! grep -qE '^define Build/gzip$' "$ICMD"; then
+  if cat >> "$ICMD" <<'GZEOF'
+
+# [glowrt] 上游 ponwrt 漏掉的 Build/gzip（OpenWrt 官方 image-commands.mk 有）。
+# airoha 部分设备的镜像规则引用 | gzip，缺失时报
+#   Makefile:36: *** Missing Build/gzip.  Stop.
+define Build/gzip
+	$(STAGING_DIR_HOST)/bin/gzip -f -9n -c $@ $(1) > $@.new
+	@mv $@.new $@
+endef
+GZEOF
+  then
+    echo ">>> 已向 include/image-commands.mk 补入缺失的 Build/gzip"
+  else
+    echo "::error::补入 Build/gzip 失败（$ICMD 不可写）"; exit 1
+  fi
+else
+  echo ">>> include/image-commands.mk 已含 Build/gzip，跳过"
+fi
+
 # AN7581/AN7583 的部分设备声明了首次烧录用 BL31/U-Boot/chainload 独立产物。
 # 本工作流只发布 sysupgrade.itb，且上面已关闭对应 bootloader/ATF 包；
 # 移除该临时源码树中的独立 ARTIFACT 规则，避免无关的 fiptool 产物步骤失败：
