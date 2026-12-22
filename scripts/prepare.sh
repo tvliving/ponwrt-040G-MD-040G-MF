@@ -161,6 +161,59 @@ if ls "$AIROHA_PD"/932-*bridge-fdb-port-offload.patch >/dev/null 2>&1; then
     if [ -f "$p" ]; then rm -f "$p"; echo "移除与新上游冲突的 QoS 优化补丁: $(basename "$p")"; removed=$((removed+1)); fi
   done
   echo "共移除 $removed 个 998/999 系列补丁(保留上游原生 928/932 实现)"
+
+  # ---------------------------------------------------------------------
+  # 连带的必改项：删掉 998-10 后，必须同时把 mt76 退回官方上游版本。
+  #
+  # 998-10（998-10-net-airoha-add-direct-intra-bss-ppe-offload.patch）不只是
+  # 内核侧优化，它还在 include/linux/soc/airoha/airoha_offload.h 里新增了
+  # airoha_intra_meta 结构，以及 5 个 static inline 封装：
+  #   airoha_ppe_intra_observe / _check_reason / _flush_sta / _flush_bss / _flush_wed
+  # （这些 inline 内部调用 airoha_ppe_dev->ops.intra_check/intra_observe/intra_flush，
+  #   回调指针也由同一补丁加进 struct airoha_ppe_dev）
+  #
+  # 而 mt76 在开启 CONFIG_PACKAGE_airoha-en7581-mt7916-npu-firmware 时会切到
+  # pbs05/mt76 这个 fork（PKG_SOURCE_DATE=2026-12-19），它的 mt7915/npu.c
+  # 正是调用这批 inline。补丁被删 → 头文件里没有声明 → 编译直接失败：
+  #   mt7915/npu.c:135: error: implicit declaration of function
+  #     'airoha_ppe_intra_flush_wed' [-Wimplicit-function-declaration]
+  #   mt7915/npu.c:216: error: variable 'meta' has initializer but incomplete type
+  #   mt7915/npu.c:1079: error: implicit declaration of function
+  #     'airoha_ppe_intra_check_reason'
+  #   ERROR: package/kernel/mt76 failed to build.
+  #
+  # 实测（run 50929157272）：失败的 5 个机型用的是 mt76-2026.12.19~5971819b
+  # （pbs05 fork），成功的机型根本没用到这个 fork。二者必须一致。
+  #
+  # 因此这里把 mt76 强制退回 openwrt 官方源（2026-12-09），与"删除 998/999、
+  # 保留上游原生 928/932"的决定保持一致：功能上 NPU 卸载仍由上游实现，
+  # 只是不走 pbs05 那套 intra-BSS 私有加速。
+  # ---------------------------------------------------------------------
+  MT76MK="$SRC/package/kernel/mt76/Makefile"
+  if [ -f "$MT76MK" ] && grep -q 'pbs05/mt76' "$MT76MK"; then
+    python3 - "$MT76MK" <<'MT76PY'
+import io, re, sys
+p = sys.argv[1]
+s = io.open(p, encoding='utf-8', errors='replace').read()
+# 把 ifneq(...mt7916-npu-firmware...) 那个分支整个短路掉，恒走 else（官方源）
+old = re.search(r'^ifneq \(\$\(CONFIG_PACKAGE_airoha-en7581-mt7916-npu-firmware\),\)\n', s, re.M)
+if not old:
+    print('!! 未找到 npu-firmware 条件，跳过'); sys.exit(0)
+s = s[:old.start()] + 'ifneq (FORCE_OFFICIAL_MT76,y)\n' + s[old.end():]
+io.open(p, 'w', encoding='utf-8', newline='\n').write(s)
+print('>>> mt76 已固定为 openwrt 官方源（不再使用 pbs05 fork 的 npu.c）')
+MT76PY
+    # 校验的是"是否仍然生效"，而不是"是否还有这个字符串"：
+    # 上面只是把条件短路成恒假，pbs05 那两行仍留在文件里（只是走不到）。
+    # 真正生效的是 FORCE_OFFICIAL_MT76 分支被短路后的 else 段。
+    if ! grep -q '^ifneq (FORCE_OFFICIAL_MT76,y)$' "$MT76MK"; then
+      echo "::error::mt76 条件短路失败，仍会使用 pbs05 fork 的 npu.c（998-10 已删除）"; exit 1
+    fi
+    if grep -qE '^PKG_SOURCE_VERSION:=5971819' "$MT76MK" && \
+       [ "$(grep -cE '^ifneq \(FORCE_OFFICIAL_MT76,y\)$' "$MT76MK")" -lt 1 ]; then
+      echo "::error::mt76 仍锁定 5971819（pbs05 fork 的 npu.c）"; exit 1
+    fi
+  fi
 fi
 endg
 
