@@ -52,7 +52,13 @@ Nokia XG-040G-MD（AN7581 四核）/ XG-040G-MF（AN7583 双核）固件构建�
 | `config/seed.config` | 基础 .config 种子 |
 | `config/REVISION` | 发版批次号（R 号，每次发版 +1） |
 | `config/overlay/sbin/*` | cpufreq_real / cpuinfo / ppeinfo / tempinfo 状态查询工具 |
+| `config/overlay/{etc,usr}/` | 移植自 an7581-Mos 的机型配置（RPS/温控/网络调优 init.d/sysctl.d/hotplug.d、状态 ACL 与菜单） |
 | `extra/files/npu-zh.po` | NPU 页面中文翻译 |
+| `package/` | 移植自 [zxl8888888888/an7581-Mos](https://github.com/zxl8888888888/an7581-Mos) 的私有库：OAF 7.0.3 + 独立特征库、en75xx-voip/Asterisk 语音栈、可选主题（仅入库，默认主题仍为 Argon） |
+| `scripts/patch-supported-devices.py` | 补全 image `SUPPORTED_DEVICES`，恢复系统内保留配置升级 |
+| `tests/` | 源仓库机型/OAF 回归测试 |
+
+> 主题与定时任务仍跟随本仓库：默认 Argon（唯一主题）、每周二/四 02:00（北京时间）统一定时；`xg-140g-md` 机型配置已合入 `scripts/prepare.sh`，语音功能需显式 `ENABLE_VOICE=true` 才启用。
 
 ### 网络与性能调优（prepare.sh 生成，随固件出货）
 
