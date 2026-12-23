@@ -195,23 +195,27 @@ if ls "$AIROHA_PD"/932-*bridge-fdb-port-offload.patch >/dev/null 2>&1; then
 import io, re, sys
 p = sys.argv[1]
 s = io.open(p, encoding='utf-8', errors='replace').read()
-# 把 ifneq(...mt7916-npu-firmware...) 那个分支整个短路掉，恒走 else（官方源）
+# 把 ifneq(...mt7916-npu-firmware...) 源选择头替换成恒假条件，
+# 使 make 永远走 else 段（openwrt 官方源）。
+# 不能写成 ifneq (FORCE_OFFICIAL_MT76,y)：make 里两个字面量不相等时
+# ifneq 为真，反而会恒走 pbs05 fork 分支——run 50997584915 的 5 个机型
+# 实测仍编译 mt76-2026.12.19~5971819b 并失败在同一个 npu.c。
 old = re.search(r'^ifneq \(\$\(CONFIG_PACKAGE_airoha-en7581-mt7916-npu-firmware\),\)\n', s, re.M)
 if not old:
     print('!! 未找到 npu-firmware 条件，跳过'); sys.exit(0)
-s = s[:old.start()] + 'ifneq (FORCE_OFFICIAL_MT76,y)\n' + s[old.end():]
+s = s[:old.start()] + 'ifeq ($(FORCE_OFFICIAL_MT76),1)\n' + s[old.end():]
 io.open(p, 'w', encoding='utf-8', newline='\n').write(s)
 print('>>> mt76 已固定为 openwrt 官方源（不再使用 pbs05 fork 的 npu.c）')
 MT76PY
-    # 校验的是"是否仍然生效"，而不是"是否还有这个字符串"：
-    # 上面只是把条件短路成恒假，pbs05 那两行仍留在文件里（只是走不到）。
-    # 真正生效的是 FORCE_OFFICIAL_MT76 分支被短路后的 else 段。
-    if ! grep -q '^ifneq (FORCE_OFFICIAL_MT76,y)$' "$MT76MK"; then
-      echo "::error::mt76 条件短路失败，仍会使用 pbs05 fork 的 npu.c（998-10 已删除）"; exit 1
+    # 校验替换确实落在源选择条件上：新头必须是行首恒假 ifeq（变量未定义 =>
+    # 空串 != 1），且原来的行首 fork 选择头不能再存在。注意必须锚定行首：
+    # 文件后面 MODPARAMS 段还有一个 "else ifneq ($(同变量),)" 是独立条件，
+    # 子串匹配会误报。
+    if ! grep -qE '^ifeq \(\$\(FORCE_OFFICIAL_MT76\),1\)$' "$MT76MK"; then
+      echo "::error::mt76 条件短路失败：未找到恒假 ifeq 头，仍可能使用 pbs05 fork 的 npu.c（998-10 已删除）"; exit 1
     fi
-    if grep -qE '^PKG_SOURCE_VERSION:=5971819' "$MT76MK" && \
-       [ "$(grep -cE '^ifneq \(FORCE_OFFICIAL_MT76,y\)$' "$MT76MK")" -lt 1 ]; then
-      echo "::error::mt76 仍锁定 5971819（pbs05 fork 的 npu.c）"; exit 1
+    if grep -qE '^ifneq \(\$\(CONFIG_PACKAGE_airoha-en7581-mt7916-npu-firmware\),\)$' "$MT76MK"; then
+      echo "::error::mt76 fork 源选择条件仍然存在，短路未生效（998-10 已删除）"; exit 1
     fi
   fi
 fi
