@@ -723,6 +723,24 @@ jobs:
             echo "::notice::aic8800 已移出包索引（内核 6.18 nl80211 key_index 签名不兼容，且本机型无此硬件）"
           fi
 
+          # rtl8189es：与上面 aic8800 / rtl8188eu 同类的 6.18 cfg80211 key
+          # 签名不兼容（ioctl_cfg80211.c:10074-10076，add/get/del_key 第 5 参
+          # bool pairwise 变为 enum nl80211_key_type）。run 51001508117 的
+          # Build firmware 步骤并行/-j1/V=s 三次重试均失败在
+          # package/kernel/rtl8189es。该包在 PonWrt 核心树
+          # package/kernel/rtl8189es，CONFIG_ALL_KMODS 下仅写 "is not set"
+          # 拦不住（同 aic8800 实测），必须在 defconfig 前移走 Makefile。
+          # 本机型是 AN7581 PON 光猫，无 RTL8189ES SDIO WiFi 硬件，移除无影响。
+          rtl8189es_dir="$OPENWRT_PATH/package/kernel/rtl8189es"
+          if [ -f "$rtl8189es_dir/Makefile" ]; then
+            mkdir -p "$OPENWRT_PATH/.ponwrt-disabled-packages"
+            mv "$rtl8189es_dir/Makefile" \
+               "$OPENWRT_PATH/.ponwrt-disabled-packages/rtl8189es.Makefile"
+            rm -f "$OPENWRT_PATH/tmp/.packageinfo" \
+                  "$OPENWRT_PATH/tmp/.config-package.in"
+            echo "::notice::rtl8189es 已移出包索引（内核 6.18 nl80211 key 签名不兼容，且本机型无此硬件）"
+          fi
+
           make -C "$OPENWRT_PATH" defconfig
 
           # CONFIG_ALL_KMODS expands to every package visible in the feeds,
