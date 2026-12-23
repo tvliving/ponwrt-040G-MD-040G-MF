@@ -279,6 +279,63 @@ echo "默认主题：Argon（feed 版）；唯一主题"
 endg
 
 # ---------------------------------------------------------------
+# 2.5b) 移植自 zxl8888888888/an7581-Mos 的私有库（package/ 本地源码）
+#   - OpenAppFilter / oaf-feature：OAF 7.0.3 应用端 + 独立特征库
+#   - en75xx-voip / asterisk-chan-en75xx：AN7581 FXS 语音栈（按需启用）
+#   - luci-theme-myos-new / luci-theme-7dollar：仅入库，不启用
+#     主题仍跟随本仓库默认 Argon（seed 与 3.0.1 / 7.x 校验均保持不变）。
+# ---------------------------------------------------------------
+group "集成 an7581-Mos 私有库（OAF / 语音 / 可选主题）"
+# PonWrt/onu feed 自带旧版 appfilter（6.x/v2.0），会与本地 7.0.3 冲突。
+# feed 目录名是 open-app-filter，Makefile 的 PKG_NAME 是 appfilter，三个名字都清理。
+for name in appfilter open-app-filter luci-app-oaf; do
+  find "$SRC/package/feeds" -maxdepth 4 -name "$name" -prune -exec rm -rf {} + 2>/dev/null || true
+done
+if find "$SRC/package/feeds" -maxdepth 4 \
+    \( -name appfilter -o -name open-app-filter -o -name luci-app-oaf \) \
+    -print -quit | grep -q .; then
+  echo "::error::feed 中仍有旧 OAF 包（appfilter/open-app-filter/luci-app-oaf）"; exit 1
+fi
+for p in OpenAppFilter oaf-feature luci-theme-myos-new luci-theme-7dollar en75xx-voip asterisk-chan-en75xx; do
+  [ -d "$REPO/package/$p" ] || { echo "::error::仓库缺少私有库 package/$p"; exit 1; }
+  rm -rf "$SRC/package/$p"
+  cp -a "$REPO/package/$p" "$SRC/package/$p"
+done
+# AN7581 voice: 仅当显式 ENABLE_VOICE=true 时追加 HG5585F voice DTS（本仓库默认不开语音）
+if [ "${ENABLE_VOICE:-false}" = "true" ] && [[ "$MODEL" == *"hg5585f-ct"* ]]; then
+  DTSVOICE="$SRC/target/linux/airoha/dts/an7581-fiberhome-hg5585f-ct-common.dtsi"
+  [ -f "$DTSVOICE" ] || { echo "::error::缺少 HG5585F CT dtsi: $DTSVOICE"; exit 1; }
+  if ! grep -q 'pcm0: pcm@1fbd0000' "$DTSVOICE"; then
+    cat "$REPO/extra/voice/hg5585f-voice.dtsi" >> "$DTSVOICE"
+    echo "HG5585F voice DTS appended"
+  fi
+  grep -q 'compatible = "airoha,an7581-pcm"' "$DTSVOICE" || { echo "::error::voice DTS 注入失败"; exit 1; }
+fi
+grep -q '^PKG_VERSION:=7.0.3$' "$SRC/package/OpenAppFilter/open-app-filter/Makefile" || {
+  echo "::error::本地 appfilter 不是 7.0.3"; exit 1; }
+grep -q '^PKG_RELEASE:=11$' "$SRC/package/OpenAppFilter/open-app-filter/Makefile" || {
+  echo "::error::本地 appfilter 不是 r11"; exit 1; }
+[ -f "$SRC/package/OpenAppFilter/oaf/src/fwx_client.c" ] || {
+  echo "::error::OAF 内核源码未复制完整"; exit 1; }
+grep -q 'fwx_is_lan_dev' "$SRC/package/OpenAppFilter/oaf/src/fwx_client.c" || {
+  echo "::error::OAF 内核模块缺少 FORWARD 方向修复"; exit 1; }
+python3 "$REPO/scripts/check-oaf-interface.py" \
+  "$SRC/package/OpenAppFilter/open-app-filter/src/fwx_ubus.c" \
+  "$SRC/package/OpenAppFilter/luci-app-oaf/luasrc/controller/oaf_feature.lua"
+if grep -q 'libcurl' "$SRC/package/OpenAppFilter/open-app-filter/Makefile"; then
+  echo "::error::appfilter 仍依赖 libcurl（应离线导入特征库）"; exit 1
+fi
+[ ! -e "$SRC/package/OpenAppFilter/open-app-filter/files/feature.bin" ] || {
+  echo "::error::appfilter 包不应内嵌 feature.bin"; exit 1; }
+grep -q 'data-tab="tab-import"' "$SRC/package/OpenAppFilter/luci-app-oaf/luasrc/view/oaf/feature.htm" || {
+  echo "::error::LuCI 缺少导入特征库标签"; exit 1; }
+FEATURE_SHA="$(sha256sum "$SRC/package/oaf-feature/files/feature.bin" | awk '{print $1}')"
+[ "$FEATURE_SHA" = "35510fdf74824200b57865299705ac37b18b0d0a5998704d3b938dc10f9bd865" ] || {
+  echo "::error::特征库 SHA256 不匹配: $FEATURE_SHA"; exit 1; }
+echo "an7581-Mos 私有库已注入；OAF 特征库 887 应用，sha256=$FEATURE_SHA"
+endg
+
+# ---------------------------------------------------------------
 # 2.5c) luci-app-accesscontrol（上网时段管控，afala2020 版）
 #       单包仓库且 immortalwrt/luci 未收录，clone 拷入 package/（与 NPU 包同模式）。
 #       原版 Makefile 用相对路径 include ../../luci.mk（仅 feed 子目录层级有效），
@@ -632,6 +689,20 @@ install -m 0755 "$REPO/config/overlay/sbin/cpuinfo"      "$OVL/sbin/cpuinfo"
 install -m 0755 "$REPO/config/overlay/sbin/cpufreq_real" "$OVL/sbin/cpufreq_real"
 install -m 0755 "$REPO/config/overlay/sbin/ppeinfo"      "$OVL/sbin/ppeinfo"
 install -m 0755 "$REPO/config/overlay/sbin/tempinfo"     "$OVL/sbin/tempinfo"
+# 移植自 an7581-Mos 的机型配置 overlay（etc/init.d、sysctl.d、hotplug.d、usr/lib、usr/sbin、luci menu/acl）
+# 仅补目标仓库缺失的 etc/ 与 usr/ 文件，目标仓库自带 sbin/* 保持权威不覆盖。
+if [ -d "$REPO/config/overlay/etc" ]; then
+  (cd "$REPO/config/overlay" && find etc usr -type f 2>/dev/null) | while read -r _ovl; do
+    # 本仓库 3.x 节的 RPS 调优由 prepare.sh 动态生成，保持目标配置权威
+    case "$_ovl" in
+      etc/sysctl.d/90-rps.conf|etc/hotplug.d/net/20-rps) continue ;;
+    esac
+    install -D -m 0644 "$REPO/config/overlay/$_ovl" "$OVL/$_ovl"
+    case "$_ovl" in
+      etc/init.d/*|etc/hotplug.d/*|usr/sbin/*|usr/lib/*.sh) chmod 0755 "$OVL/$_ovl" ;;
+    esac
+  done
+fi
 
 BUILD_TIME="$(TZ='Asia/Shanghai' date '+%Y-%m-%d %H:%M')"
 cat > "$OVL/www/luci-static/resources/view/status/include/10_system.js" <<'JSEOF'
@@ -1131,6 +1202,53 @@ echo "openssl hash: $(sha256sum dl/openssl-3.5.9.tar.gz | cut -d' ' -f1)"
 endg
 
 # ---------------------------------------------------------------
+# 5b) 机型配置移植（an7581-Mos）：XG-140G-MD 独立 DTS/profile + SUPPORTED_DEVICES
+# ---------------------------------------------------------------
+# XG-140G-MD：与 XG-040G-MD 同主板；生成独立 DTS 只改 model/兼容字串，
+# compatible 仍以 nokia,xg-040g-md-ubi 为首，保留原有 network/PON/升级
+# board_name 映射，同时让 LuCI/ubus 显示 XG-140G-MD 而不是 XG-040G-MD。
+if [ "$MODEL" = "xg-140g-md" ]; then
+  MK140="target/linux/airoha/image/an7581.mk"
+  DTS140="target/linux/airoha/dts/an7581-nokia_xg-140g-md-ubi.dts"
+  SRC_DTS140="target/linux/airoha/dts/an7581-nokia_xg-040g-md-ubi.dts"
+  [ -f "$MK140" ] || { echo "::error::缺少 AN7581 image 定义: $MK140"; exit 1; }
+  [ -f "$SRC_DTS140" ] || { echo "::error::缺少 040G-MD DTS: $SRC_DTS140"; exit 1; }
+  if [ ! -f "$DTS140" ]; then
+    cp "$SRC_DTS140" "$DTS140"
+    sed -i 's|model = "Nokia XG-040G-MD (UBI)";|model = "Nokia XG-140G-MD (UBI)";|; s|compatible = "nokia,xg-040g-md-ubi", "airoha,an7581",|compatible = "nokia,xg-140g-md-ubi", "nokia,xg-040g-md-ubi", "airoha,an7581",|' "$DTS140"
+  fi
+  grep -q 'model = "Nokia XG-140G-MD (UBI)";' "$DTS140" || {
+    echo "::error::XG-140G-MD DTS model 生成失败"; exit 1; }
+  grep -q 'nokia,xg-140g-md-ubi' "$DTS140" || {
+    echo "::error::XG-140G-MD DTS compatible 生成失败"; exit 1; }
+  if ! grep -q '^define Device/nokia_xg-140g-md-ubi$' "$MK140"; then
+    cat >> "$MK140" <<'XG140'
+define Device/nokia_xg-140g-md-ubi
+  $(call Device/nokia_xg-040g-md-common)
+  DEVICE_MODEL := XG-140G-MD
+  DEVICE_VARIANT := (UBI)
+  DEVICE_DTS := an7581-nokia_xg-140g-md-ubi
+  SUPPORTED_DEVICES += nokia,xg-140g-md-ubi nokia,xg-040g-md-ubi nokia,xg-040g-md-ubi-usb-sfp
+  $(call Device/nokia_xg-040g-md-ubi-images)
+endef
+TARGET_DEVICES += nokia_xg-140g-md-ubi
+XG140
+  fi
+  grep -q '^define Device/nokia_xg-140g-md-ubi$' "$MK140" || {
+    echo "::error::XG-140G-MD profile 生成失败"; exit 1; }
+  echo "XG-140G-MD 独立 DTS/profile 已生成（显示 140G，board_name 仍兼容 040G）"
+fi
+
+# sysupgrade 元数据兼容修复：补全 image SUPPORTED_DEVICES（只补缺失项、幂等）
+if [ "$SUBTARGET" = "an7581" ] && [ -f "$REPO/scripts/patch-supported-devices.py" ]; then
+  group "补全 image supported_devices（恢复系统内保留配置升级）"
+  MK1="target/linux/airoha/image/an7581.mk"
+  [ -f "$MK1" ] || { echo "::error::缺少 airoha image 定义文件"; exit 1; }
+  python3 "$REPO/scripts/patch-supported-devices.py" "$MK1" --formal
+  endg
+fi
+
+# ---------------------------------------------------------------
 # 6) .config
 # ---------------------------------------------------------------
 group "生成 .config ($SUBTARGET / $PROFILE)"
@@ -1504,9 +1622,10 @@ for p in $PON_REQUIRED \
          luci-app-nlbwmon luci-i18n-nlbwmon-zh-cn \
          sqm-scripts luci-app-sqm luci-i18n-sqm-zh-cn \
          luci-compat luci-app-accesscontrol luci-i18n-accesscontrol-zh-cn \
-         udpxy luci-app-udpxy luci-i18n-udpxy-zh-cn \
-         adguardhome luci-app-adguardhome luci-i18n-adguardhome-zh-cn \
-         jq bash iputils-arping ${EXTRA_REQUIRED_PKGS:-}; do
+          udpxy luci-app-udpxy luci-i18n-udpxy-zh-cn \
+          adguardhome luci-app-adguardhome luci-i18n-adguardhome-zh-cn \
+          appfilter kmod-oaf luci-app-oaf oaf-feature \
+          jq bash iputils-arping ${EXTRA_REQUIRED_PKGS:-}; do
   if ! grep -q "^CONFIG_PACKAGE_${p}=y$" .config; then
     echo "::error::配置缺少 ${p}"
     exit 1
@@ -1564,7 +1683,7 @@ for k in CONFIG_PACKAGE_luci=y CONFIG_PACKAGE_luci-theme-argon=y \
   grep -q "^${k}$" .config || { echo "::error::缺少 $k"; exit 1; }
 done
 # 旧版 mac / Aurora 主题严禁回归（这两套是明确删掉的，不是隐式依赖）。
-if grep -Eq '^CONFIG_PACKAGE_luci-theme-(mac|aurora|aurora-mod|argon-mod|material|opentmw|design|neon)=y$' .config; then
+if grep -Eq '^CONFIG_PACKAGE_luci-theme-(mac|aurora|aurora-mod|argon-mod|material|opentmw|design|neon|myos-new|7dollar)=y$' .config; then
   echo "::error::检测到已删除的旧主题被选中："
   grep -E '^CONFIG_PACKAGE_luci-theme-.*=y$' .config || true
   exit 1
