@@ -87,6 +87,20 @@ FEEDS
 cat feeds.conf
 ./scripts/feeds update -a
 
+# 固定 packages feed 到 0f57d470（2026-12-23 上游 ea985e80 合并前）：
+# ea985e80 "Merge Official Source" 删除了 lang/rust/*，并把 shadowsocks-rust
+# 改为 cargo-vendor-github，需要 648MB 的 shadowsocks-rust-1.24.0-vendor.tar.zst；
+# 该包在 sources.openwrt.org 及各镜像 404，下载中途 403，导致所有机型编译失败。
+# 0f57d470 与 pbs05/ponwrt 源码树配套（shadowsocks-rust 1.24.0 release-1 +
+# lang/rust），是 12-23 最后一次成功构建使用的 feed 状态。
+group "固定 packages feed 到 0f57d470"
+(
+  cd feeds/packages
+  git fetch --depth 1 origin 0f57d470941fd1742ca8fb24f0c1a54e539e9afb
+  git checkout --detach FETCH_HEAD
+)
+endg
+
 # 说明：NAS 三件套（Samba4/minidlna/挂盘驱动）已全砍（2026-11-30）。
 # 原先为 minidlna 拆 qt5/qt6/fwknop 与删 ffmpeg 140 补丁的 workaround 已移除：
 # 不编译 ffmpeg/minidlna 后这些地雷不再触发，保持 feeds 原状。

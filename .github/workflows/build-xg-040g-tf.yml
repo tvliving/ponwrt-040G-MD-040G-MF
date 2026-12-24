@@ -231,8 +231,19 @@ jobs:
               exit 1
             }
 
+            # 支持 "repo@commit" 语法固定 feed 版本，避免上游破坏性变更
+            feed_ref=""
+            if [[ "$feed_repo" == *@* ]]; then
+              feed_ref="${feed_repo##*@}"
+              feed_repo="${feed_repo%@*}"
+            fi
+
             feed_commit=""
             for attempt in 1 2 3; do
+              if [ -n "$feed_ref" ]; then
+                feed_commit="$feed_ref"
+                break
+              fi
               if feed_commit="$(git ls-remote "$feed_repo" HEAD | awk 'NR == 1 { print $1 }')"; then
                 [ -n "$feed_commit" ] && break
               fi
