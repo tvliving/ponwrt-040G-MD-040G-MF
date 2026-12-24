@@ -73,7 +73,7 @@ endg
 # ---------------------------------------------------------------
 group "写入 feeds.conf"
 cat > feeds.conf <<'FEEDS'
-src-git packages https://github.com/immortalwrt/packages.git;0f57d470941fd1742ca8fb24f0c1a54e539e9afb
+src-git packages https://github.com/immortalwrt/packages.git^0f57d470941fd1742ca8fb24f0c1a54e539e9afb
 src-git luci https://github.com/immortalwrt/luci.git
 src-git routing https://github.com/openwrt/routing.git
 src-git telephony https://github.com/openwrt/telephony.git
