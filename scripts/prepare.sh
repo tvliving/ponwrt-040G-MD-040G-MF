@@ -73,7 +73,7 @@ endg
 # ---------------------------------------------------------------
 group "写入 feeds.conf"
 cat > feeds.conf <<'FEEDS'
-src-git packages https://github.com/immortalwrt/packages.git
+src-git packages https://github.com/immortalwrt/packages.git;0f57d470941fd1742ca8fb24f0c1a54e539e9afb
 src-git luci https://github.com/immortalwrt/luci.git
 src-git routing https://github.com/openwrt/routing.git
 src-git telephony https://github.com/openwrt/telephony.git
@@ -99,6 +99,11 @@ group "固定 packages feed 到 0f57d470"
   git fetch --depth 1 origin 0f57d470941fd1742ca8fb24f0c1a54e539e9afb
   git checkout --detach FETCH_HEAD
 )
+# 关键：feeds update -a 时生成的 feeds/packages.index 基于最新 master，
+# 事后 checkout 后必须重建索引，否则 feeds install -a 不会注册 lang/rust，
+# 导致 rust/host 缺失、shadowsocks-rust 使用 runner 自带 rustc 而缺少
+# aarch64-unknown-linux-musl target（error[E0463]: can't find crate for core）。
+./scripts/feeds update -i
 endg
 
 # 说明：NAS 三件套（Samba4/minidlna/挂盘驱动）已全砍（2026-11-30）。

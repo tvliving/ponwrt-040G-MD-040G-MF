@@ -612,6 +612,10 @@ jobs:
               || { echo "::error::Feed pin verification failed: $feed_name"; exit 1; }
           done <<< "$FEED_REVISIONS"
 
+          # 事后 checkout 固定 commit 后，feeds/*.index 仍是更新前生成的；
+          # 必须重建索引，否则 feeds install -a 不会注册 lang/rust 等包。
+          ./scripts/feeds update -i
+
           for attempt in 1 2 3; do
             if ./scripts/feeds install -a; then
               break
