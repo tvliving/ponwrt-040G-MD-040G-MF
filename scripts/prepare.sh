@@ -110,6 +110,16 @@ endg
 # 原先为 minidlna 拆 qt5/qt6/fwknop 与删 ffmpeg 140 补丁的 workaround 已移除：
 # 不编译 ffmpeg/minidlna 后这些地雷不再触发，保持 feeds 原状。
 ./scripts/feeds install -a
+
+# 修复 airoha-pon-daemons 离线 cargo 索引缺 aes 导致全机型编译失败：
+# OpenWrt rust-package.mk 默认给 cargo 加 --offline，dl/cargo 缓存的 crates.io
+# 索引缺 aes 时会报 "no matching package named 'aes' found"（即使 aes-0.8.4 源码
+# 已在 registry/src 中）。仅对该包移除 --offline，联网补齐索引与 .crate 缓存。
+POND_MK="$SRC/feeds/onu/airoha-pon-daemons/Makefile"
+if [ -f "$POND_MK" ] && ! grep -q 'CARGO_PKG_ARGS.*filter-out --offline' "$POND_MK"; then
+  printf '\n# 允许联网补齐 dl/cargo 索引（离线缓存缺 aes 等 crate）\nCARGO_PKG_ARGS := $(filter-out --offline,$(CARGO_PKG_ARGS))\n' >> "$POND_MK"
+  echo "已取消 airoha-pon-daemons 的 cargo --offline，联网补齐 crate 索引"
+fi
 endg
 
 # ---------------------------------------------------------------
