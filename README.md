@@ -87,3 +87,71 @@ Nokia XG-040G-MD（AN7581 四核）/ XG-040G-MF（AN7583 双核）固件构建�
 - MD / MF 固件不可跨刷（NAND 颗粒不同，有变砖风险）
 - 刷前备份 bosa + ri 分区
 - FIT (.itb) 格式固件 LuCI 网页刷机会报签名错误，属正常校验限制，用 `sysupgrade -F` 强刷即可
+
+## 参考与鸣谢
+
+### 父系仓库
+
+本仓库不存放 OpenWrt 源码本体，仅保存定制配方；每次编译以 **[pbs05/ponwrt](https://github.com/pbs05/ponwrt)** 为主源码（`--depth 1` 现拉最新），它基于 [ImmortalWrt](https://github.com/immortalwrt/immortalwrt) master / Linux 6.18，加入了 Airoha AN758x PON 支持；再向上追溯为 [OpenWrt](https://github.com/openwrt/openwrt) 与 [openwrt/luci](https://github.com/openwrt/luci)。
+
+### 引用的仓库与 feeds
+
+| 类别 | 仓库 | 用途 |
+|---|---|---|
+| 主源码（父系） | [pbs05/ponwrt](https://github.com/pbs05/ponwrt) | 固件基础源码、AN758x PON 支持 |
+| PON 驱动 | [pbs05/openwrt-pon-drivers](https://github.com/pbs05/openwrt-pon-drivers) | Airoha PON 驱动（`pon_drivers` feed） |
+| 基础 feeds | [immortalwrt/packages](https://github.com/immortalwrt/packages)（锁定 `0f57d470`）、[immortalwrt/luci](https://github.com/immortalwrt/luci) | 基础软件包、LuCI 与 Argon 主题 v3.1.4 |
+| 官方 feeds | [openwrt/routing](https://github.com/openwrt/routing)、[openwrt/telephony](https://github.com/openwrt/telephony)、[openwrt/video](https://github.com/openwrt/video) | 路由 / 电话 / 视频包 |
+| ONU / QModem | [naoki66/OpenWrt_ONU_CONFIG](https://github.com/naoki66/OpenWrt_ONU_CONFIG)、[FUjr/QModem](https://github.com/FUjr/QModem) | 光猫 ONU 配置、QModem 与短信转发 |
+| 代理 | [Openwrt-Passwall/openwrt-passwall](https://github.com/Openwrt-Passwall/openwrt-passwall)、[Openwrt-Passwall/openwrt-passwall-packages](https://github.com/Openwrt-Passwall/openwrt-passwall-packages) | PassWall + Xray 核心及依赖 |
+| 独立引入插件 | [afala2020/luci-app-accesscontrol](https://github.com/afala2020/luci-app-accesscontrol)、[Wenjw28/luci-app-ontoneshot](https://github.com/Wenjw28/luci-app-ontoneshot)、[rchen14b/luci-app-airoha-npu](https://github.com/rchen14b/luci-app-airoha-npu) | 上网时段管控、光猫一键配置、Airoha NPU 面板（含 PLL 超频与中文本地化） |
+| 构建依赖 | [u-boot/u-boot](https://github.com/u-boot/u-boot)（v2026.10）、[openssl/openssl](https://github.com/openssl/openssl)（3.5.9） | U-Boot / SSL 编译依赖 |
+| TF 移植参考 | [jiang123574/OpenWRT-CI-040G-MD-140G-TF-ITB](https://github.com/jiang123574/OpenWRT-CI-040G-MD-140G-TF-ITB) | xg-140g-tf 方案移植参考 |
+
+### 内核补丁与调优来源
+
+- [anjinghk/ponwrt-040g-md-build](https://github.com/anjinghk/ponwrt-040g-md-build)（作者 wuziwei / Ziwei Wu，MD 实机验证）：931 WAN IPv6 PPPoE 卸载修复、971 SkyHigh SPI NAND premature-ready 校验
+- [lzuodongtimes/PonWrt-Offload-Tuned](https://github.com/lzuodongtimes/PonWrt-Offload-Tuned)：960–964 硬件卸载调优补丁（PPE bind_rate=2、FOE DRAM 扩容、下行桥接卸载、RCU FDB）及 sysctl / conntrack 调优
+- [pbs05/ponwrt](https://github.com/pbs05/ponwrt)：928 `ppe_bind_rate` debugfs 接口及上游设备树 NPU 支持
+
+感谢以上项目与作者开源分享。
+
+## 预览图
+
+### 固件特性总览
+
+![固件特性总览](docs/preview-01-overview.png)
+
+### LuCI (Argon) 管理界面示意
+
+> 界面布局示意，非实机截图；实际以固件版本为准。
+
+![LuCI (Argon) 管理界面示意](docs/preview-02-webui.png)
+
+### 机型对照与固件命名规则
+
+![机型对照与固件命名规则](docs/preview-03-models.png)
+
+### 刷机流程与注意事项
+
+![刷机流程与注意事项](docs/preview-04-flash.png)
+
+### 刷机后界面预览（中文 Argon / zh_cn）
+
+> 以下页面按本固件随附的 `extra/files/npu-zh.po` 中文词条与真实页面数据还原，与刷机后界面一致。
+
+#### Airoha SoC 状态（CPU 频率 / NPU 与硬件卸载引擎）
+
+![Airoha SoC 状态](docs/preview-05-ui-soc-status.png)
+
+#### NPU 与硬件卸载引擎（PSE 共享缓冲区 / PPE 引擎 / 端口队列）
+
+![NPU 与硬件卸载引擎](docs/preview-06-ui-npu-offload.png)
+
+#### PPE 流卸载表
+
+![PPE 流卸载表](docs/preview-07-ui-ppe-flows.png)
+
+#### 光猫一键配置（真实 PonWrt 中文界面截图，来源：Wenjw28/luci-app-ontoneshot）
+
+![光猫一键配置真实界面](docs/preview-08-ui-ontoneshot-real.png)
