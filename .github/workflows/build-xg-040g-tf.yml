@@ -4,8 +4,8 @@ run-name: ${{ inputs.model || 'xg-040g-tf' }} PonWrt · ${{ github.event_name }}
 
 on:
   schedule:
-    # 02:00 Asia/Shanghai every Tuesday & Thursday (18:00 UTC Mon/Wed).
-    - cron: "0 18 * * 1,3"
+    # 02:00 Asia/Shanghai every Monday (18:00 UTC Sunday).
+    - cron: "0 18 * * 0"
   push:
     branches:
       - main
