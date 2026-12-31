@@ -1283,7 +1283,9 @@ jobs:
           } >> release-notes.md
 
       - name: Publish release
+        id: publish_release
         if: steps.verify_release.outputs.complete != 'true'
+        continue-on-error: true
         uses: ncipollo/release-action@v1
         with:
           tag: ${{ needs.check-upstream.outputs.release_tag }}
@@ -1299,6 +1301,41 @@ jobs:
           makeLatest: true
           generateReleaseNotes: true
           bodyFile: release-notes.md
+
+      # GitHub 偶发对 ncipollo/release-action 的创建请求返回 403
+      # (Resource not accessible by integration)，即使 token 已具备 Contents: write。
+      # 用 gh CLI 做幂等重试与缺失附件补齐，避免整次发布因瞬态 403 失败。
+      - name: Publish release (gh CLI retry)
+        if: steps.verify_release.outputs.complete != 'true' && steps.publish_release.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ needs.check-upstream.outputs.release_tag }}
+          RELEASE_TARGET_COMMIT: ${{ needs.check-upstream.outputs.release_target_commit }}
+          RELEASE_NAME: ${{ needs.check-upstream.outputs.model_name_zh }} / ${{ needs.check-upstream.outputs.model_name_en }} PonWrt ${{ needs.check-upstream.outputs.source_commit_short }} (${{ needs.check-upstream.outputs.config_hash }}-${{ needs.check-upstream.outputs.feed_hash }})
+        run: |
+          set -euo pipefail
+          for i in 1 2 3; do
+            if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              break
+            fi
+            if gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+                --target "$RELEASE_TARGET_COMMIT" --title "$RELEASE_NAME" \
+                --notes-file release-notes.md --latest release-files/*; then
+              break
+            fi
+            echo "::warning::gh release create 第 $i 次失败，10 秒后重试"
+            sleep 10
+          done
+          existing_assets="$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+            --json assets --jq '.assets[].name')"
+          for f in release-files/*; do
+            name="$(basename "$f")"
+            if ! printf '%s\n' "$existing_assets" | grep -Fqx "$name"; then
+              gh release upload "$RELEASE_TAG" "$f" --repo "$GITHUB_REPOSITORY" --clobber
+            fi
+          done
+          gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --latest
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json tagName,url
 
   record-build-success:
     name: Record successful firmware build
