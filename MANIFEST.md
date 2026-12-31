@@ -1,7 +1,7 @@
-# 构建台账 fw-20261230-032820-22
+# 构建台账 fw-20261231-032358-23
 
-- 编译时间：2026-12-30 11:28（北京时间）
-- CI 链接：https://github.com/tvliving/ponwrt-040G-MD-040G-MF/actions/runs/52650918278
+- 编译时间：2026-12-31 11:23（北京时间）
+- CI 链接：https://github.com/tvliving/ponwrt-040G-MD-040G-MF/actions/runs/52858082005
 
 ## 固件特性
 - 机型：FiberHome HG5382A（AN7581，parallel NAND + UBI + fitblk）
@@ -16,8 +16,8 @@
 
 ### fiberhome_hg5382a
 
-- 固件: arioha-fiberhome_hg5382a-R03-B26-12-30.itb
-- SHA256: 52fe129691713552c2dd68c5a60f7625b7c04fc325b3d036b10126f0f5c5d317
+- 固件: arioha-fiberhome_hg5382a-R03-B26-12-31.itb
+- SHA256: d2c1bff085d6e2fd09a769e46392b7c6e6f1464aadc84db1868e220c35316b8c
 - 内核: Linux 6.1867
 - 上游: pbs05/ponwrt c2dec6dfb81255ba739eec13f186573318316fb8（2026-12-22T20:32:36+08:00）
 - Profile: fiberhome_hg5382a（airoha/an7581）
