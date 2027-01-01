@@ -1290,7 +1290,9 @@ jobs:
         with:
           tag: ${{ needs.check-upstream.outputs.release_tag }}
           name: ${{ needs.check-upstream.outputs.model_name_zh }} / ${{ needs.check-upstream.outputs.model_name_en }} PonWrt ${{ needs.check-upstream.outputs.source_commit_short }} (${{ needs.check-upstream.outputs.config_hash }}-${{ needs.check-upstream.outputs.feed_hash }})
-          commit: ${{ needs.check-upstream.outputs.release_target_commit }}
+          # GITHUB_TOKEN 无法把 release/tag 指向非分支 tip 的历史 SHA
+          # （403 Resource not accessible by integration）；省略 commit
+          # 让 release-action 默认落在当前分支 tip（github.sha）。
           token: ${{ secrets.GITHUB_TOKEN }}
           artifacts: release-files/*
           artifactErrorsFailBuild: true
@@ -1319,7 +1321,7 @@ jobs:
               break
             fi
             if gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
-                --target "$RELEASE_TARGET_COMMIT" --title "$RELEASE_NAME" \
+                --target "${GITHUB_REF_NAME}" --title "$RELEASE_NAME" \
                 --notes-file release-notes.md --latest release-files/*; then
               break
             fi
